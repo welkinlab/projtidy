@@ -1,0 +1,321 @@
+use crate::models::*;
+use anyhow::{ensure, Context, Result};
+use serde::de::DeserializeOwned;
+use std::{
+    collections::BTreeMap,
+    fs::{self, File, OpenOptions, Permissions},
+    io::{BufRead, BufReader, Write},
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+
+const SERVICE: &str = "com.projtidy.desktop";
+pub struct Store {
+    pub home: PathBuf,
+    pub dir: PathBuf,
+}
+
+pub fn defaults(home: &Path) -> AppConfig {
+    defaults_with_owners(home, vec![])
+}
+
+pub fn defaults_with_owners(home: &Path, my_git_owners: Vec<String>) -> AppConfig {
+    let mut roots = vec![];
+    let mut add = |name: &str, group, enabled| {
+        let path = home.join(name);
+        let metadata = path.symlink_metadata();
+        if metadata.as_ref().is_ok_and(|m| m.is_dir())
+            || (group == Group::System
+                && metadata.is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied))
+        {
+            roots.push(ScanRoot {
+                label: if name.is_empty() {
+                    "~".into()
+                } else {
+                    name.into()
+                },
+                path,
+                group,
+                enabled,
+                depth: 1,
+            });
+        }
+    };
+    for name in [
+        "WebstormProjects",
+        "IdeaProjects",
+        "PycharmProjects",
+        "GolandProjects",
+        "CLionProjects",
+        "RustroverProjects",
+        "RiderProjects",
+        "AndroidStudioProjects",
+    ] {
+        add(name, Group::Jetbrains, true);
+    }
+    for name in [
+        "OrcaProjects",
+        "codexProjects",
+        "KimiProject",
+        "MyAppProjects",
+        "GeminiProjects",
+        "ZCodeProject",
+        "orca/projects",
+    ] {
+        add(name, Group::AiTool, true);
+    }
+    add("", Group::Standalone, true);
+    for name in ["Desktop", "Downloads", "Documents"] {
+        add(name, Group::System, name == "Desktop");
+    }
+    let artifact_rules = [
+        "node_modules",
+        ".next",
+        ".nuxt",
+        ".turbo",
+        "dist",
+        ".vite",
+        "coverage",
+        "target",
+        ".gradle",
+        "build",
+        ".venv",
+        "venv",
+        "__pycache__",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".cache",
+        "DerivedData",
+        "tmp",
+    ]
+    .into_iter()
+    .map(|name| ArtifactRule {
+        name: name.into(),
+        enabled: !matches!(name, "tmp" | ".cache"),
+    })
+    .collect();
+    AppConfig {
+        scan_roots: roots,
+        artifact_rules,
+        ignored_paths: vec![],
+        target_dir: home.join("CodeWorkspace"),
+        mode: Mode::Unified,
+        my_git_owners,
+        ai: AiConfig {
+            provider: Provider::Deepseek,
+            base_url: "https://api.deepseek.com".into(),
+            model: "deepseek-chat".into(),
+            models: vec!["deepseek-chat".into(), "deepseek-reasoner".into()],
+        },
+    }
+}
+
+pub fn validate(c: &AppConfig) -> Result<()> {
+    let valid = |p: &Path| {
+        p.is_absolute()
+            && !p
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+    };
+    for root in &c.scan_roots {
+        ensure!(
+            (1..=4).contains(&root.depth) && valid(&root.path),
+            "扫描路径或深度无效"
+        );
+    }
+    ensure!(valid(&c.target_dir), "归档路径必须为绝对路径");
+    for rule in &c.artifact_rules {
+        ensure!(
+            Path::new(&rule.name).file_name() == Some(rule.name.as_ref())
+                && !rule.name.eq_ignore_ascii_case(".git"),
+            "无效产物规则"
+        );
+    }
+    let url = reqwest::Url::parse(&c.ai.base_url).map_err(|_| anyhow::anyhow!("无效 API 地址"))?;
+    ensure!(
+        url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && (url.scheme() == "https"
+                || url.scheme() == "http"
+                    && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))),
+        "API 地址须使用 HTTPS 或本机 HTTP，不允许凭据和查询参数"
+    );
+    ensure!(!c.ai.model.trim().is_empty(), "需要模型名");
+    crate::git_inspector::normalize_owners(&c.my_git_owners)?;
+    Ok(())
+}
+
+fn load<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+    match File::open(path) {
+        Ok(f) => Ok(Some(serde_json::from_reader(BufReader::new(f))?)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+pub fn atomic(path: &Path, data: &[u8]) -> Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("无效文件路径"))?;
+    fs::create_dir_all(parent)?;
+    let mut tmp = NamedTempFile::new_in(parent)?;
+    tmp.write_all(data)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)?;
+    Ok(())
+}
+
+impl Store {
+    pub fn local() -> Result<Self> {
+        let home = std::env::home_dir().ok_or_else(|| anyhow::anyhow!("无法定位主目录"))?;
+        Ok(Self {
+            dir: home.join("Library/Application Support").join(SERVICE),
+            home,
+        })
+    }
+    pub fn config(&self) -> Result<AppConfig> {
+        let c = load(&self.dir.join("config.json"))?.unwrap_or_else(|| defaults(&self.home));
+        validate(&c)?;
+        Ok(c)
+    }
+    pub fn save(&self, c: &AppConfig) -> Result<()> {
+        validate(c)?;
+        atomic(
+            &self.dir.join("config.json"),
+            &serde_json::to_vec_pretty(c)?,
+        )
+    }
+    pub fn cache(&self) -> Result<ScanReport> {
+        Ok(load(&self.dir.join("inventory-cache.json"))?.unwrap_or_default())
+    }
+    pub fn update(&self, report: &ScanReport) -> Result<()> {
+        atomic(
+            &self.dir.join("inventory-cache.json"),
+            &serde_json::to_vec(report)?,
+        )
+    }
+    pub fn audit_file(&self) -> Result<File> {
+        fs::create_dir_all(&self.dir)?;
+        let f = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(self.dir.join("actions-log.jsonl"))?;
+        ensure!(f.metadata()?.is_file(), "日志路径不是常规文件");
+        Ok(f)
+    }
+    pub fn append(&self, log: &ActionLogEntry) -> Result<()> {
+        let mut f = self.audit_file()?;
+        let mut line = serde_json::to_vec(log)?;
+        line.push(b'\n');
+        f.write_all(&line)?;
+        f.sync_data()?;
+        Ok(())
+    }
+    pub fn logs(&self) -> Result<Vec<ActionLogEntry>> {
+        let path = self.dir.join("actions-log.jsonl");
+        if !path.try_exists()? {
+            return Ok(vec![]);
+        }
+        let mut logs: Vec<ActionLogEntry> = vec![];
+        for line in BufReader::new(File::open(path)?).lines() {
+            let entry: ActionLogEntry = serde_json::from_str(&line?)?;
+            if let Some(old) = &entry.undo_of {
+                if let Some(item) = logs.iter_mut().find(|item| &item.id == old) {
+                    item.undoable = false;
+                }
+            }
+            logs.push(entry);
+        }
+        Ok(logs)
+    }
+    pub fn key(&self, ai: &AiConfig) -> Result<Option<String>> {
+        let Some(account) = key_account(ai) else {
+            return Ok(None);
+        };
+        Ok(read_secrets(&self.dir.join("secrets.json"))?.remove(&account))
+    }
+
+    pub fn set_key(&self, ai: &AiConfig, value: Option<String>) -> Result<()> {
+        let account = key_account(ai).context("Ollama 无需 API Key")?;
+        let path = self.dir.join("secrets.json");
+        let mut secrets = read_secrets(&path)?;
+        match value {
+            Some(key) => {
+                let key = key.trim();
+                ensure!(!key.is_empty(), "密钥不能为空");
+                secrets.insert(account, key.to_owned());
+            }
+            None => {
+                if secrets.remove(&account).is_none() {
+                    return Ok(());
+                }
+                if secrets.is_empty() {
+                    fs::remove_file(path)?;
+                    return Ok(());
+                }
+            }
+        }
+
+        fs::create_dir_all(&self.dir)?;
+        let mut tmp = NamedTempFile::new_in(&self.dir)?;
+        fs::set_permissions(tmp.path(), Permissions::from_mode(0o600))?;
+        serde_json::to_writer(&mut tmp, &secrets)?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(path)?;
+        Ok(())
+    }
+}
+
+fn key_account(ai: &AiConfig) -> Option<String> {
+    match ai.provider {
+        Provider::Deepseek => Some("deepseek".into()),
+        Provider::Gemini => Some("gemini".into()),
+        Provider::OpenaiCompatible => Some(format!(
+            "openai_compatible:{}",
+            ai.base_url.trim_end_matches('/')
+        )),
+        Provider::Ollama => None,
+    }
+}
+
+fn read_secrets(path: &Path) -> Result<BTreeMap<String, String>> {
+    let file = match OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(e).context("无法打开本机密钥文件，请检查文件权限及符号链接"),
+    };
+    let metadata = file.metadata()?;
+    ensure!(
+        metadata.is_file() && metadata.nlink() == 1,
+        "密钥文件必须是独立的常规文件"
+    );
+    if metadata.mode() & 0o7777 != 0o600 {
+        file.set_permissions(Permissions::from_mode(0o600))?;
+    }
+    // A serde type error can quote the invalid value, so keep it out of IPC errors.
+    serde_json::from_reader(BufReader::new(file))
+        .map_err(|_| anyhow::anyhow!("无法读取 secrets.json，请检查密钥文件格式"))
+}
+
+pub fn view(c: AppConfig, has_api_key: bool) -> AppConfig<AiConfigView> {
+    AppConfig {
+        scan_roots: c.scan_roots,
+        target_dir: c.target_dir,
+        mode: c.mode,
+        artifact_rules: c.artifact_rules,
+        ignored_paths: c.ignored_paths,
+        my_git_owners: c.my_git_owners,
+        ai: AiConfigView {
+            config: c.ai,
+            has_api_key,
+        },
+    }
+}

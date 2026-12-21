@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>NSDesktopFolderUsageDescription</key>
+<string>允许 ProjTidy 在桌面文件夹中查找项目、统计体积，并按你的确认整理项目。</string>
+<key>NSDocumentsFolderUsageDescription</key>
+<string>允许 ProjTidy 在文稿文件夹中查找项目、统计体积，并按你的确认整理项目。</string>
+<key>NSDownloadsFolderUsageDescription</key>
+<string>允许 ProjTidy 在下载文件夹中查找项目、统计体积，并按你的确认整理项目。</string>
+<key>NSAppleEventsUsageDescription</key>
+<string>按你的确认，请求 Finder 将所选项目或构建产物移入废纸篓，以便放回原处。</string>
+</dict></plist>
