@@ -50,7 +50,9 @@ choices!(Action {
     TrashProject,
     Ignore,
     UndoMove,
-    CleanIdeRecord
+    CleanIdeRecord,
+    GitPush,
+    DeleteGithubRepo
 });
 choices!(IdeKind {
     Orca,
@@ -133,6 +135,8 @@ record!(#[derive(Default)] GitHealth {
 });
 record!(AiAssessment {
     summary: String,
+    #[serde(default)]
+    features: Vec<String>,
     category: Category,
     recommended_action: Recommendation,
     reason: String,
@@ -215,6 +219,93 @@ record!(ExecutionReport { dry_run: bool, items: Vec<ActionPreviewItem>, logs: Ve
 record!(IdeInfo {
     name: String,
     path: PathBuf
+});
+
+record!(GithubRepoRecord {
+    id: String,
+    name: String,
+    name_with_owner: String,
+    description: String,
+    url: String,
+    ssh_url: String,
+    homepage_url: Option<String>,
+    is_private: bool,
+    is_fork: bool,
+    is_archived: bool,
+    is_template: bool,
+    parent_nwo: Option<String>,
+    primary_language: Option<String>,
+    topics: Vec<String>,
+    default_branch: Option<String>,
+    disk_usage_bytes: u64,
+    stargazer_count: u64,
+    fork_count: u64,
+    created_at: i64,
+    updated_at: i64,
+    pushed_at: i64,
+    #[serde(default)]
+    local_project_ids: Vec<String>,
+    #[serde(default)]
+    meta: ProjectMeta,
+    ai: Option<AiAssessment>,
+});
+
+record!(#[derive(Default)] GithubInventory {
+    login: String,
+    repos: Vec<GithubRepoRecord>,
+    synced_at: i64,
+});
+
+choices!(SyncStatus {
+    Synced,
+    Ahead,
+    Behind,
+    Diverged,
+    DirtyOnly,
+    NoUpstream,
+    RemoteNewer,
+    DetachedHead,
+    Error
+});
+
+record!(CommitBrief {
+    hash: String,
+    timestamp: i64,
+    subject: String,
+});
+
+record!(GithubSyncDiff {
+    repo_id: String,
+    project_id: String,
+    project_name: String,
+    project_path: PathBuf,
+    status: SyncStatus,
+    summary: String,
+    branch: Option<String>,
+    default_branch: Option<String>,
+    upstream: Option<String>,
+    ahead_count: usize,
+    behind_count: usize,
+    dirty_count: usize,
+    untracked_count: usize,
+    stash_count: usize,
+    ahead_commits: Vec<CommitBrief>,
+    behind_commits: Vec<CommitBrief>,
+    changed_files: Vec<String>,
+    local_last_commit_at: Option<i64>,
+    remote_pushed_at: i64,
+    fetched: bool,
+    can_push: bool,
+    push_blocked_reason: Option<String>,
+    is_archived: bool,
+});
+
+record!(PushResult {
+    diff: GithubSyncDiff,
+    project: ProjectRecord,
+    repo: GithubRepoRecord,
+    output: String,
+    log: ActionLogEntry,
 });
 
 pub fn now() -> i64 {

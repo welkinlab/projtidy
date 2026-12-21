@@ -91,7 +91,7 @@ export function ConfirmModal() {
   }
   const failures = result?.logs.some((l) => l.status === 'failed' && l.action !== 'clean_ide_record')
   return (
-    <Dialog wide locked={working} close={close} title={result ? '执行结果' : '队列预演 · Dry-Run'}>
+    <Dialog wide={!result} locked={working} close={close} title={result ? '执行结果' : '队列预演 · Dry-Run'}>
       <div className="modal-body scroll">
         {error && <div className="danger">{error}</div>}
         {result ? (
@@ -214,16 +214,20 @@ export function ConfirmModal() {
               <FileDown />
               导出 INDEX.md
             </button>
-            <button
-              className="primary"
-              disabled={working}
-              onClick={() => {
-                close()
-                go('history')
-              }}
-            >
-              前往操作日志
-            </button>
+            <div className="row">
+              <button
+                disabled={working}
+                onClick={() => {
+                  close()
+                  go('history')
+                }}
+              >
+                前往操作日志
+              </button>
+              <button className="primary" disabled={working} onClick={close}>
+                关闭
+              </button>
+            </div>
           </div>
         ) : (
           <>

@@ -1,6 +1,7 @@
 import type {
   Action,
   Category,
+  GithubRepoRecord,
   Group,
   IdeLink,
   PlannedAction,
@@ -8,6 +9,7 @@ import type {
   Recommendation,
   RepoOrigin,
   RiskFlag,
+  SyncStatus,
   View,
   Provider,
 } from '../types'
@@ -15,6 +17,7 @@ export const views: Record<View, string> = {
   overview: '空间总览',
   projects: '全部项目',
   risks: '重复与风险',
+  github: 'GitHub 仓库',
   history: '操作日志',
   settings: '设置与 AI',
 }
@@ -72,6 +75,96 @@ export const actions: Record<Action, string> = {
   ignore: '忽略',
   undo_move: '撤销移动',
   clean_ide_record: '清理 IDE 记录',
+  git_push: '推送云端',
+  delete_github_repo: '删除云端仓库',
+}
+
+export interface QuickSyncBadge {
+  label: string
+  tone: 'green' | 'accent' | 'amber' | 'red'
+  tooltip: string
+  hasDiff: boolean
+  status: SyncStatus
+}
+
+export function quickSyncBadge(
+  repo: GithubRepoRecord,
+  localProject?: ProjectRecord,
+): QuickSyncBadge | null {
+  if (!localProject) return null
+  const git = localProject.git
+  const branch = git.branch || 'HEAD'
+  if (!git.isRepo) {
+    return {
+      label: '非 Git',
+      tone: 'amber',
+      tooltip: '本地目录尚未初始化 Git 仓库',
+      hasDiff: true,
+      status: 'error',
+    }
+  }
+  if (git.aheadCount > 0 && git.behindCount > 0) {
+    return {
+      label: `已分叉 +${git.aheadCount}/-${git.behindCount}`,
+      tone: 'red',
+      tooltip: `本地 ${branch} 与云端已分叉（领先 ${git.aheadCount} / 落后 ${git.behindCount} 个提交），请先在终端合并或变基`,
+      hasDiff: true,
+      status: 'diverged',
+    }
+  }
+  if (git.aheadCount > 0) {
+    return {
+      label: `待推送 +${git.aheadCount}`,
+      tone: 'accent',
+      tooltip: `本地 ${branch} · 领先 ${git.aheadCount} 个提交，可直接推送`,
+      hasDiff: true,
+      status: 'ahead',
+    }
+  }
+  if (git.behindCount > 0) {
+    return {
+      label: `落后 -${git.behindCount}`,
+      tone: 'amber',
+      tooltip: `本地 ${branch} · 落后云端 ${git.behindCount} 个提交，建议先拉取更新`,
+      hasDiff: true,
+      status: 'behind',
+    }
+  }
+  if (!git.hasUpstream) {
+    return {
+      label: '无上游',
+      tone: 'amber',
+      tooltip: `本地分支 ${branch} 尚未关联上游追踪分支`,
+      hasDiff: true,
+      status: 'no_upstream',
+    }
+  }
+  if (repo.pushedAt > (git.lastCommitAt ?? 0) + 60_000) {
+    return {
+      label: '云端更新',
+      tone: 'amber',
+      tooltip: '云端最后推送晚于本地最新提交，建议先点「检查远端」确认是否有新提交',
+      hasDiff: true,
+      status: 'remote_newer',
+    }
+  }
+  const worktreeChanges = git.dirtyCount + git.untrackedCount
+  if (worktreeChanges > 0) {
+    return {
+      label: '有改动',
+      tone: 'amber',
+      tooltip: `已提交代码与云端一致，但工作区有 ${worktreeChanges} 处未提交改动`,
+      hasDiff: true,
+      status: 'dirty_only',
+    }
+  }
+  return {
+    label: '已同步',
+    tone: 'green',
+    tooltip: `本地 ${branch} 与云端完全同步，工作区干净`,
+    hasDiff: false,
+    status: 'synced',
+  }
 }
 export function ideLinkStatus(link: IdeLink): { label: string; tone: 'green' | 'amber' | 'red' } {
   if (link.activeAgents > 0) return { label: '有活跃 Agent 将跳过', tone: 'red' }
@@ -110,6 +203,7 @@ export function ago(ts: number) {
 }
 export const time = (ts: number) =>
   ts ? new Date(ts).toLocaleString('zh-CN', { hour12: false }) : '尚未扫描'
+export const shortPath = (fullPath: string) => fullPath.replace(/^\/(?:Users|home)\/[^/]+/, '~')
 export const sum = <T>(items: T[], get: (i: T) => number) => items.reduce((s, p) => s + get(p), 0)
 export function plan(
   p: ProjectRecord,

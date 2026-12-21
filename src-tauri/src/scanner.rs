@@ -23,7 +23,7 @@ pub fn database(name: &str) -> bool {
         .any(|s| name.to_lowercase().ends_with(s))
 }
 
-// Only callers with a fixed manifest or README allowlist may use this reader.
+// Callers must restrict names to their own allowlist before reading project text.
 pub fn metadata_text(dir: &Path, name: &str, limit: u64) -> Option<String> {
     if private(name) || database(name) || Path::new(name).file_name() != Some(name.as_ref()) {
         return None;
@@ -33,9 +33,14 @@ pub fn metadata_text(dir: &Path, name: &str, limit: u64) -> Option<String> {
     if !m.is_file() || m.nlink() != 1 {
         return None;
     }
+    // Also reject directory components swapped for symlinks after discovery.
+    #[cfg(target_os = "macos")]
+    let nofollow = libc::O_NOFOLLOW_ANY;
+    #[cfg(not(target_os = "macos"))]
+    let nofollow = libc::O_NOFOLLOW;
     let f = OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .custom_flags(nofollow | libc::O_NONBLOCK)
         .open(path)
         .ok()?;
     let opened = f.metadata().ok()?;

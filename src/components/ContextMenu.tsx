@@ -32,7 +32,7 @@ export function ContextMenu({
   close: () => void
   preview: () => void
 }) {
-  const { edit, analyze, enqueue, notify, fail, busy } = useWorkspace()
+  const { edit, analyze, enqueue, cleanNow, notify, fail, busy } = useWorkspace()
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
   const multi = group.length > 1
@@ -201,14 +201,17 @@ export function ContextMenu({
       <div className="ctx-sep" />
       <button
         role="menuitem"
-        disabled={!cleanable.length}
+        disabled={!cleanable.length || !!busy}
         onClick={() => {
           close()
-          enqueue(cleanable.map((p) => plan(p, 'clean_artifacts')))
+          cleanNow(
+            cleanable.map((p) => ({ project: p })),
+            !multi,
+          )
         }}
       >
         <BrushCleaning />
-        <span>加入瘦身队列</span>
+        <span>{multi ? '批量瘦身' : '立即瘦身'}</span>
         {cleanable.length > 0 && (
           <small className="green">
             {bytes(cleanable.reduce((s, p) => s + p.artifactBytes, 0))}
@@ -217,24 +220,32 @@ export function ContextMenu({
       </button>
       <button
         role="menuitem"
+        disabled={!!busy}
         onClick={() => {
           close()
-          enqueue(group.map((p) => plan(p, 'move_project', 'archive')))
+          enqueue(
+            group.map((p) => plan(p, 'move_project', 'archive')),
+            true,
+          )
         }}
       >
         <Archive />
-        <span>加入归档队列</span>
+        <span>{multi ? `批量归档 (${group.length})` : '归档项目…'}</span>
       </button>
       <button
         role="menuitem"
         className="red"
+        disabled={!!busy}
         onClick={() => {
           close()
-          enqueue(group.map((p) => plan(p, 'trash_project')))
+          enqueue(
+            group.map((p) => plan(p, 'trash_project')),
+            true,
+          )
         }}
       >
         <Trash2 />
-        <span>加入废纸篓队列</span>
+        <span>{multi ? `移入废纸篓 (${group.length})…` : '移入废纸篓…'}</span>
       </button>
     </div>
   )

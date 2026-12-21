@@ -196,6 +196,15 @@ impl Store {
             &serde_json::to_vec(report)?,
         )
     }
+    pub fn github_cache(&self) -> Result<GithubInventory> {
+        Ok(load(&self.dir.join("github-cache.json"))?.unwrap_or_default())
+    }
+    pub fn save_github_cache(&self, inv: &GithubInventory) -> Result<()> {
+        atomic(
+            &self.dir.join("github-cache.json"),
+            &serde_json::to_vec(inv)?,
+        )
+    }
     pub fn audit_file(&self) -> Result<File> {
         fs::create_dir_all(&self.dir)?;
         let f = OpenOptions::new()

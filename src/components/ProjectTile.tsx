@@ -22,7 +22,7 @@ import {
 } from 'lucide-react'
 import type { ProjectRecord } from '../types'
 import { api } from '../lib/api'
-import { ago, bytes, risks } from '../lib/format'
+import { ago, bytes, risks, shortPath } from '../lib/format'
 import { purposeInfo } from '../lib/library'
 import { useWorkspace } from '../lib/workspace'
 import { Classification, OriginBadge } from './Common'
@@ -164,6 +164,9 @@ export function ProjectTile({
             <small className="ellipsis" title={desc}>
               {desc}
             </small>
+            <span className="line-path ellipsis" title={p.path}>
+              {shortPath(p.path)}
+            </span>
           </div>
           <div className="line-tags">
             <Classification p={p} />
@@ -217,6 +220,11 @@ export function ProjectTile({
               </strong>
               <Classification p={p} />
             </div>
+            {!duplicate && (
+              <span className="card-path ellipsis" title={p.path}>
+                {shortPath(p.path)}
+              </span>
+            )}
             <p className={'desc ' + info.source} title={desc}>
               {SourceIcon && <SourceIcon className="desc-icon" aria-hidden="true" />}
               {desc}

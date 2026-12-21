@@ -5,12 +5,14 @@ import {
   ChartPie,
   ChevronDown,
   Clock3,
+  Cloud,
   Copy,
   Folder,
   FolderClosed,
   GitBranch,
   GitFork,
   Globe,
+  HardDrive,
   Hash,
   History,
   Inbox,
@@ -28,7 +30,18 @@ import {
 } from 'lucide-react'
 import { useWorkspace } from '../lib/workspace'
 import { byGroup, colors, entries } from '../lib/format'
-import { folders, inFolder, mime, originFolders, smart, titleOf } from '../lib/library'
+import {
+  ageBuckets,
+  folders,
+  inAgeBucket,
+  inFolder,
+  inSizeBucket,
+  mime,
+  originFolders,
+  sizeBuckets,
+  smart,
+  titleOf,
+} from '../lib/library'
 import type { MetaPatch, Target, View } from '../types'
 
 function Branch({ name, children }: { name: string; children: ReactNode }) {
@@ -67,6 +80,7 @@ export function Sidebar() {
     projects,
     duplicates,
     flagged,
+    githubInventory,
     scan,
     busy,
     progress,
@@ -107,7 +121,7 @@ export function Sidebar() {
     const label = section === 'overview' ? '空间总览' : titleOf(t)
     const hit =
       view === section &&
-      ['category', 'origin', 'tag', 'root', 'preset', 'tab', 'smart'].every(
+      ['category', 'origin', 'age', 'size', 'tag', 'root', 'preset', 'tab', 'smart'].every(
         (k) => target[k as keyof Target] === t[k as keyof Target],
       )
     const accept = !!(t.category || t.tag)
@@ -132,7 +146,15 @@ export function Sidebar() {
         onDrop={accept ? (e) => drop(e, t) : undefined}
       >
         {icon}
-        <span className="ellipsis">{t.tag ? t.tag : label}</span>
+        <span className="ellipsis">
+          {t.tag
+            ? t.tag
+            : t.age
+              ? ageBuckets.find(([k]) => k === t.age)?.[1] || label
+              : t.size
+                ? sizeBuckets.find(([k]) => k === t.size)?.[1] || label
+                : label}
+        </span>
         {count !== undefined && <b>{count}</b>}
       </button>
     )
@@ -168,6 +190,16 @@ export function Sidebar() {
         {item(<ChartPie />, {}, undefined, 'overview')}
         {item(<Copy />, { tab: 'duplicates' }, duplicates.length, 'risks')}
         {item(<ShieldAlert />, { tab: 'risks' }, flagged.length, 'risks')}
+        <button
+          className="tree-item"
+          aria-current={view === 'github' ? 'page' : undefined}
+          title="GitHub 云端仓库资产库"
+          onClick={() => go('github')}
+        >
+          <Cloud />
+          <span className="ellipsis">GitHub 仓库</span>
+          <b>{githubInventory.syncedAt || githubInventory.repos.length ? githubInventory.repos.length : '—'}</b>
+        </button>
         <Branch name="分类文件夹">
           {folders.map(([category]) =>
             item(
@@ -190,6 +222,24 @@ export function Sidebar() {
               projects.filter((p) => p.repoOrigin === origin).length,
             )
           })}
+        </Branch>
+        <Branch name="最后修改">
+          {ageBuckets.map(([age]) =>
+            item(
+              <Clock3 />,
+              { age },
+              projects.filter((p) => inAgeBucket(p.sourceLastModified, age)).length,
+            ),
+          )}
+        </Branch>
+        <Branch name="文件大小">
+          {sizeBuckets.map(([size]) =>
+            item(
+              <HardDrive />,
+              { size },
+              projects.filter((p) => inSizeBucket(p.totalBytes, size)).length,
+            ),
+          )}
         </Branch>
         <Branch name="智能文件夹">
           {entries(smart).map(([key]) => {

@@ -5,6 +5,7 @@ import { api } from '../lib/api'
 import { actions, bytes, entries, sum, time } from '../lib/format'
 import { useWorkspace } from '../lib/workspace'
 import { Empty } from './Common'
+import { Select } from './Select'
 
 export function LogRow({ log, undo = false }: { log: ActionLogEntry; undo?: boolean }) {
   const { ask, run, refresh, notify, busy } = useWorkspace()
@@ -100,19 +101,25 @@ export function HistoryView() {
         </span>
       </div>
       <div className="row">
-        <select aria-label="动作" value={action} onChange={(e) => setAction(e.target.value)}>
-          <option value="">全部动作</option>
-          {entries(actions).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <select aria-label="状态" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">全部状态</option>
-          <option value="success">成功</option>
-          <option value="failed">失败</option>
-        </select>
+        <Select
+          ariaLabel="动作"
+          value={action}
+          onChange={setAction}
+          options={[
+            { value: '', label: '全部动作' },
+            ...entries(actions).map(([k, v]) => ({ value: k, label: v })),
+          ]}
+        />
+        <Select
+          ariaLabel="状态"
+          value={status}
+          onChange={setStatus}
+          options={[
+            { value: '', label: '全部状态' },
+            { value: 'success', label: '成功' },
+            { value: 'failed', label: '失败' },
+          ]}
+        />
         <small>移入废纸篓后，实际空间取决于后续清空情况。</small>
       </div>
       {rows.length ? (

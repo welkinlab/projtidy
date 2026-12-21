@@ -108,6 +108,108 @@ fn protected_paths_traversal_and_symlinks() {
 }
 
 #[test]
+fn guard_skips_unrelated_tcc_paths_even_when_configured() {
+    let f = Fixture::new();
+    let locked = ["Desktop", "Documents", "Downloads"].map(|name| f.s.home.join(name));
+    for dir in &locked {
+        mkdir(dir);
+    }
+    let mut c = store::defaults(&f.s.home);
+    c.scan_roots.push(ScanRoot {
+        path: locked[1].join("nested/root"),
+        label: "nested".into(),
+        group: Group::Custom,
+        enabled: true,
+        depth: 1,
+    });
+    c.target_dir = locked[2].join("archive");
+    let original = locked
+        .each_ref()
+        .map(|dir| dir.metadata().unwrap().permissions());
+    for dir in &locked {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o000)).unwrap();
+    }
+
+    let result = executor::guard(&f.s, &c, &f.p);
+    // An ignored PermissionDenied would also return Ok. Record every resolution attempt.
+    let mut probes = vec![];
+    let traced = executor::guard_with_resolver(&f.s, &c, &f.p, |path| {
+        probes.push(path.to_owned());
+        path.canonicalize()
+    });
+    for (dir, permissions) in locked.iter().zip(original) {
+        fs::set_permissions(dir, permissions).unwrap();
+    }
+    result.unwrap();
+    traced.unwrap();
+    assert!(probes.contains(&f.p));
+    for name in [
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Pictures",
+        "Movies",
+        "Music",
+        "Library",
+    ] {
+        let root = f.s.home.join(name);
+        assert!(!probes.iter().any(|p| p.starts_with(&root)), "{name}");
+    }
+    for path in locked.iter().chain([&f.s.home, &PathBuf::from("/")]) {
+        assert!(executor::guard(&f.s, &c, path).is_err(), "{path:?}");
+    }
+}
+
+#[test]
+fn guard_preserves_custom_symlink_and_same_tcc_root_checks() {
+    let mut f = Fixture::new();
+    let docs = f.s.home.join("Documents");
+    let project = docs.join("project");
+    mkdir(&project);
+    let alias = f.s.home.join("custom");
+    symlink(&docs, &alias).unwrap();
+    f.c.scan_roots.push(ScanRoot {
+        path: alias.clone(),
+        label: "custom".into(),
+        group: Group::Custom,
+        enabled: false,
+        depth: 1,
+    });
+    assert!(executor::guard(&f.s, &f.c, &alias).is_err());
+    assert!(executor::guard(&f.s, &f.c, &docs).is_err());
+
+    // A protected root can point inside the project through a symlink.
+    for (link, target) in [
+        (f.s.home.join("external"), &f.p),
+        (docs.join("local"), &project),
+    ] {
+        let nested = target.join("nested");
+        mkdir(&nested);
+        symlink(&nested, &link).unwrap();
+        executor::guard(&f.s, &f.c, target).unwrap();
+        f.c.scan_roots.last_mut().unwrap().path = link;
+        assert!(executor::guard(&f.s, &f.c, target).is_err());
+    }
+}
+
+#[test]
+fn guard_maps_protected_paths_under_a_symlinked_home() {
+    let mut f = Fixture::new();
+    let tmp = tempdir().unwrap();
+    let alias = tmp.path().join("home");
+    symlink(&f.s.home, &alias).unwrap();
+    let docs = f.s.home.join("Documents");
+    let parent = docs.join("parent");
+    mkdir(&parent);
+    f.s.home = alias;
+    // The protected descendant need not exist for its parent to be protected.
+    f.c.target_dir = f.s.home.join("Documents/parent/missing");
+    assert!(executor::guard(&f.s, &f.c, &docs).is_err());
+    assert!(executor::guard(&f.s, &f.c, &parent).is_err());
+    executor::guard(&f.s, &f.c, &f.p).unwrap();
+}
+
+#[test]
 fn defaults_system_roots_and_standalone_filter() {
     let f = Fixture::new();
     for name in [
@@ -312,15 +414,301 @@ fn limited_ai_brief_rejects_sensitive_readme_and_symlink() {
     symlink(f.p.join(".env"), f.p.join("README")).unwrap();
     fs::write(f.p.join("README.md"), "项目描述".repeat(900)).unwrap();
     let brief = ai::brief(&f.scan().projects[0]).unwrap().brief;
-    assert!(brief.contains("简洁示例") && brief.contains("项目描述") && brief.contains("start"));
+    assert!(brief.contains("简洁示例") && brief.contains("项目描述") && !brief.contains("start"));
     assert!(
         !brief.contains("TOP_SECRET")
             && !brief.contains("DO NOT INCLUDE")
             && !brief.contains(".env")
     );
-    assert!(brief.chars().count() <= 2500);
+    assert!(brief.chars().count() <= 4800);
     assert_eq!(brief.matches("项目描述").count(), 300);
 }
+
+#[test]
+fn ai_business_signals_from_apps_manifests_and_sources() {
+    let f = Fixture::new();
+    let mut project = f.scan().projects.remove(0);
+    for (file, content) in [
+        ("index.html", "<TITLE lang='zh'>发票核验平台</TITLE>"),
+        ("public/manifest.json", r#"{"name":"开票助手","description":"网页取票","action":{"default_title":"提取发票"},"content_scripts":[{"matches":["https://example.test/invoices/*"]}]}"#),
+        ("src-tauri/tauri.conf.json",r#"{"productName":"票据桌面端","app":{"windows":[{"title":"验真结果"}]}}"#),
+        ("package.json",r#"{"dependencies":{"tesseract.js":"1","@types/test":"2","eslint-plugin-test":"3","typescript":"4"}}"#),
+        ("apps/patient/package.json",r#"{"description":"线上问诊"}"#),
+        ("packages/wallet/Cargo.toml","[package]\ndescription='支付结算'"),
+        ("apps/patient/src/views/Consult.vue",""),
+        ("src/pages/InvoiceUpload.tsx",""),
+        ("src/App.tsx","function    verifyInvoice() {}"),
+        ("server/routes/ocr.ts",""),
+        ("pyproject.toml","[project]\nname='发票导入'\ndependencies=['openpyxl>=3', 'docparser @ https://example.test/hidden']"),
+        ("Cargo.toml","[package]\nname='票据导出'\n[dependencies]\nprintpdf='1'"),
+        ("pom.xml","<project><name>归档</name><dependencies><dependency><artifactId>pdfbox</artifactId></dependency></dependencies></project>")
+    ] {
+        let path = f.p.join(file);
+        mkdir(path.parent().unwrap());
+        fs::write(path, content).unwrap();
+    }
+    project.git.recent_commit_subjects = (1..=11).map(|n| format!("提交第{n}次")).collect();
+    let text = ai::brief(&project).unwrap().brief;
+    for clue in [
+        "发票核验平台",
+        "开票助手",
+        "网页取票",
+        "提取发票",
+        "example.test/invoices/*",
+        "票据桌面端",
+        "验真结果",
+        "tesseract.js",
+        "apps/patient",
+        "线上问诊",
+        "支付结算",
+        "apps/patient/src/views/Consult.vue",
+        "src/pages/InvoiceUpload.tsx",
+        "server/routes/ocr.ts",
+        "function verifyInvoice",
+        "发票导入",
+        "openpyxl",
+        "docparser",
+        "票据导出",
+        "printpdf",
+        "归档",
+        "pdfbox",
+        "提交第10次",
+    ] {
+        assert!(text.contains(clue), "{clue}: {text}");
+    }
+    for noise in [
+        "@types/",
+        "eslint",
+        "typescript",
+        "example.test/hidden",
+        "提交第11次",
+    ] {
+        assert!(!text.contains(noise), "{noise}");
+    }
+}
+
+#[test]
+fn ai_template_readme_falls_back_to_redacted_design_docs() {
+    let f = Fixture::new();
+    let project = f.scan().projects.remove(0);
+    mkdir(f.p.join("docs"));
+    for (path, text) in [
+        ("PRD.md", "问诊预约\nAPI_KEY=FILTER_ME"),
+        ("CLAUDE.md", "医生排班"),
+        ("docs/1.md", "支付挂号"),
+        ("docs/2.md", "查看病历"),
+        ("docs/3.md", "FILTER_ME"),
+    ] {
+        fs::write(f.p.join(path), text).unwrap();
+    }
+    for template in [
+        "# React + TypeScript + Vite",
+        "This is a Next.js project bootstrapped with create-next-app",
+        "This template should help get you started developing with Vue 3 in Vite",
+        "Bootstrapped with Create React App",
+        "# Tauri + React + Typescript",
+    ] {
+        fs::write(f.p.join("README.md"), template).unwrap();
+        let text = ai::brief(&project).unwrap().brief;
+        for clue in [
+            "[README 缺失或为默认模板]",
+            "问诊预约",
+            "医生排班",
+            "支付挂号",
+            "查看病历",
+        ] {
+            assert!(text.contains(clue), "{text}");
+        }
+        assert!(!text.contains("FILTER_ME") && !text.contains(template));
+    }
+}
+
+#[test]
+fn ai_rejects_artifacts_links_sensitive_files_and_credential_lines() {
+    let f = Fixture::new();
+    let project = f.scan().projects.remove(0);
+    for dir in [
+        ".git",
+        "node_modules",
+        "target",
+        "dist",
+        ".next",
+        ".nuxt",
+        ".venv",
+        "venv",
+        "build",
+        "__pycache__",
+        "DerivedData",
+        ".gradle",
+        ".turbo",
+        ".vite",
+        "coverage",
+        ".cache",
+        "tmp",
+        "src/target",
+        "src/.idea",
+    ] {
+        mkdir(f.p.join(dir));
+        fs::write(f.p.join(dir).join("Forbidden.tsx"), "").unwrap();
+    }
+    for file in [
+        ".env",
+        "README.db",
+        "README.sqlite",
+        "README.key",
+        "README.pem",
+        "README.SECRET.md",
+        "README-ToKeN.md",
+        "credentials.ts",
+        "src/privateToken.ts",
+    ] {
+        fs::write(f.p.join(file), "Forbidden").unwrap();
+    }
+    let outside = f.s.home.join("external");
+    mkdir(&outside);
+    for file in [
+        "index.html",
+        "App.tsx",
+        "main.py",
+        "Forbidden.tsx",
+        "README.md",
+    ] {
+        fs::write(outside.join(file), "<title>Forbidden</title>").unwrap();
+    }
+    symlink(&outside, f.p.join("public")).unwrap();
+    symlink(&outside, f.p.join("src/popup")).unwrap();
+    symlink(outside.join("main.py"), f.p.join("main.py")).unwrap();
+    fs::hard_link(outside.join("README.md"), f.p.join("README.md")).unwrap();
+    let mut lines = String::from("上传凭证\n");
+    for key in [
+        "API_KEY",
+        "apiKey",
+        "SeCrEt",
+        "password",
+        "Passwd",
+        "access_token",
+        "private_key",
+        "Bearer ",
+        "sk-",
+        "ghp_",
+        "gho_",
+        "-----BEGIN",
+    ] {
+        lines.push_str(&format!("Forbidden {key} placeholder\n"));
+    }
+    lines.push_str("下载凭证");
+    fs::write(f.p.join("src/App.tsx"), lines).unwrap();
+    let text = ai::brief(&project).unwrap().brief;
+    assert!(text.contains("上传凭证 下载凭证"));
+    for denied in [
+        "Forbidden",
+        "credentials.ts",
+        "privateToken.ts",
+        ".env",
+        "src/popup",
+        "main.py",
+        "README.db",
+    ] {
+        assert!(!text.contains(denied), "{text}");
+    }
+}
+
+#[test]
+fn ai_feature_cleanup_and_legacy_assessments() {
+    let f = Fixture::new();
+    let mut json: serde_json::Value = serde_json::from_str(ANSWER).unwrap();
+    let long = "核".repeat(60);
+    json["features"] = serde_json::json!([
+        " 验票 ",
+        " ",
+        "验票",
+        format!("{long}一"),
+        format!("{long}二"),
+        "录入",
+        "批量导出",
+        "归档",
+        "多余"
+    ]);
+    let ai = ai::parse(&json.to_string(), "test".into()).unwrap();
+    assert_eq!(ai.features, ["验票", &long, "录入", "批量导出", "归档"]);
+    assert!(ai::parse(ANSWER, "test".into())
+        .unwrap()
+        .features
+        .is_empty());
+    let mut cached = serde_json::to_value(ai).unwrap();
+    cached.as_object_mut().unwrap().remove("features");
+    let file = f.s.home.join("legacy.json");
+    fs::write(&file, cached.to_string()).unwrap();
+    let legacy: AiAssessment = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    assert!(legacy.features.is_empty());
+}
+
+#[test]
+fn ai_budget_keeps_business_paths_and_three_short_entries() {
+    let f = Fixture::new();
+    let project = f.scan().projects.remove(0);
+    mkdir(f.p.join("src/pages"));
+    for n in 0..90 {
+        fs::write(f.p.join(format!("a{n:02}.ts")), "").unwrap();
+    }
+    fs::write(f.p.join("src/pages/InvoiceUpload.tsx"), "").unwrap();
+    let initial = ai::brief(&project).unwrap().brief;
+    assert_eq!(
+        initial
+            .split("源码路径 ")
+            .nth(1)
+            .unwrap()
+            .split(", ")
+            .count(),
+        70
+    );
+    assert!(initial.contains("src/pages/InvoiceUpload.tsx"));
+    fs::write(f.p.join("README.md"), "文".repeat(1500)).unwrap();
+    for (file, c) in [
+        ("src/App.tsx", "甲"),
+        ("src/App.vue", "乙"),
+        ("app.py", "丙"),
+        ("server.py", "丁"),
+    ] {
+        fs::write(f.p.join(file), c.repeat(900)).unwrap();
+    }
+    let text = ai::brief(&project).unwrap().brief;
+    assert!(text.chars().count() <= 4800);
+    for c in ['甲', '乙', '丙'] {
+        assert_eq!(text.matches(c).count(), 600);
+    }
+    assert!(!text.contains('丁'));
+}
+
+#[test]
+fn ai_cloud_readme_requires_regular_blob_and_redacts_credentials() {
+    let f = Fixture::new();
+    let file = f.s.home.join("tree.json");
+    fs::write(
+        &file,
+        r#"{"tree":[
+        {"path":"README.md","sha":"link","mode":"120000"},
+        {"path":"README.key","sha":"key","mode":"100644"},
+        {"path":"README.token.md","sha":"private","mode":"100644"},
+        {"path":"README.sqlite","sha":"database","mode":"100644"},
+        {"path":"README.txt","sha":"regular","mode":"100644"}
+    ]}"#,
+    )
+    .unwrap();
+    let tree: super::github_repos::RepoTree =
+        serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    assert_eq!(tree.readme_blob(), Some("regular"));
+    let repo=super::github_repos::parse_gh_repos(r#"[{"id":"R1","name":"app","nameWithOwner":"demo/app","url":"","sshUrl":"","description":"查询账单\nPASSWORD=Forbidden"}]"#).unwrap().remove(0);
+    let text = super::github_repos::build_brief(
+        &repo,
+        "# React + TypeScript + Vite\n## 核心功能\n导出账单\nBEARER Forbidden",
+    );
+    assert!(text.contains("查询账单") && text.contains("导出账单") && !text.contains("Forbidden"));
+    assert!(
+        super::github_repos::build_brief(&repo, "# React + TypeScript + Vite").contains("默认模板")
+    );
+}
+
 #[test]
 fn ai_fenced_json_trailing_comma_and_import() {
     let f = Fixture::new();
@@ -1469,4 +1857,845 @@ fn orca_json_parse_filters_hidden_and_flags_active_agents() {
     let p = &report.projects[0];
     assert_eq!(p.ide_links.len(), 1);
     assert!(p.risk_flags.contains(&RiskFlag::HasActiveIdeSession));
+}
+
+#[test]
+fn batch_trash_preflight_preserves_order_and_rejects_unconfirmed_risks() {
+    let f = Fixture::new();
+    let p2 = f.root.join("beta-cleanup");
+    let p3 = f.root.join("gamma-cleanup");
+    mkdir(&p2);
+    mkdir(&p3);
+    fs::write(p2.join("package.json"), r#"{"name":"beta"}"#).unwrap();
+    fs::write(p3.join("package.json"), r#"{"name":"gamma"}"#).unwrap();
+    let report = f.scan();
+    f.s.update(&report).unwrap();
+    let actions = vec![
+        PlannedAction {
+            project_id: id(&f.p),
+            action: Action::TrashProject,
+            category: None,
+            artifact_paths: vec![],
+            risk_confirmed: false,
+            clean_ide_links: true,
+        },
+        PlannedAction {
+            project_id: id(&p2),
+            action: Action::TrashProject,
+            category: None,
+            artifact_paths: vec![],
+            risk_confirmed: false,
+            clean_ide_links: true,
+        },
+        PlannedAction {
+            project_id: id(&p3),
+            action: Action::TrashProject,
+            category: None,
+            artifact_paths: vec![],
+            risk_confirmed: false,
+            clean_ide_links: true,
+        },
+    ];
+    let preview = executor::execute(&f.s, &actions, true).unwrap();
+    assert!(preview.dry_run);
+    assert_eq!(preview.items.len(), 3);
+    assert_eq!(preview.items[0].project_id, id(&f.p));
+    assert_eq!(preview.items[1].project_id, id(&p2));
+    assert_eq!(preview.items[2].project_id, id(&p3));
+    assert!(preview.items.iter().all(|i| i.conflict.is_none()));
+    assert!(preview.items.iter().all(|i| i.requires_confirmation));
+    // Unconfirmed risk must be blocked on real execute
+    assert!(executor::execute(&f.s, &actions, false).is_err());
+    assert!(f.p.is_dir() && p2.is_dir() && p3.is_dir());
+}
+
+// ---------- Phase 10: GitHub Cloud Repo Asset Library tests ----------
+
+#[test]
+fn github_parse_repos_handles_normal_fork_and_nulls() {
+    let raw = r#"[
+        {
+            "id": "R_101",
+            "name": "app-main",
+            "nameWithOwner": "demo-new/app-main",
+            "description": "Primary app",
+            "url": "https://github.com/demo-new/app-main",
+            "sshUrl": "git@github.com:demo-new/app-main.git",
+            "homepageUrl": "https://example.com",
+            "isPrivate": true,
+            "isFork": false,
+            "isArchived": false,
+            "isTemplate": false,
+            "parent": null,
+            "primaryLanguage": { "name": "Rust" },
+            "repositoryTopics": [{ "name": "tauri" }, { "name": "desktop" }],
+            "defaultBranchRef": { "name": "main" },
+            "diskUsage": 2048,
+            "stargazerCount": 12,
+            "forkCount": 3,
+            "createdAt": "2024-01-02T03:04:05Z",
+            "updatedAt": "2025-05-06T07:08:09Z",
+            "pushedAt": "2025-06-07T08:09:10Z"
+        },
+        {
+            "id": "R_102",
+            "name": "forked-tool",
+            "nameWithOwner": "demo-new/forked-tool",
+            "description": null,
+            "url": "https://github.com/demo-new/forked-tool",
+            "sshUrl": "git@github.com:demo-new/forked-tool.git",
+            "homepageUrl": "",
+            "isPrivate": false,
+            "isFork": true,
+            "isArchived": true,
+            "isTemplate": true,
+            "parent": { "name": "forked-tool", "owner": { "login": "upstream-org" } },
+            "primaryLanguage": null,
+            "repositoryTopics": null,
+            "defaultBranchRef": null,
+            "diskUsage": 10,
+            "stargazerCount": 0,
+            "forkCount": 0,
+            "createdAt": "",
+            "updatedAt": "not-a-date",
+            "pushedAt": null
+        }
+    ]"#;
+    let repos = super::github_repos::parse_gh_repos(raw).unwrap();
+    assert_eq!(repos.len(), 2);
+
+    let r0 = &repos[0];
+    assert_eq!(r0.id, "R_101");
+    assert_eq!(r0.name_with_owner, "demo-new/app-main");
+    assert!(r0.is_private && !r0.is_fork && !r0.is_archived);
+    assert_eq!(r0.primary_language.as_deref(), Some("Rust"));
+    assert_eq!(r0.topics, vec!["tauri", "desktop"]);
+    assert_eq!(r0.default_branch.as_deref(), Some("main"));
+    assert_eq!(r0.homepage_url.as_deref(), Some("https://example.com"));
+    assert_eq!(r0.disk_usage_bytes, 2048 * 1024);
+    assert!(r0.created_at > 0 && r0.updated_at > r0.created_at && r0.pushed_at > r0.updated_at);
+    assert_eq!(r0.parent_nwo, None);
+
+    let r1 = &repos[1];
+    assert!(r1.is_fork && r1.is_archived && r1.is_template);
+    assert_eq!(r1.description, "");
+    assert_eq!(r1.homepage_url, None);
+    assert_eq!(r1.parent_nwo.as_deref(), Some("upstream-org/forked-tool"));
+    assert_eq!(r1.primary_language, None);
+    assert!(r1.topics.is_empty());
+    assert_eq!(r1.default_branch, None);
+    assert_eq!(r1.disk_usage_bytes, 10 * 1024);
+    assert_eq!(r1.created_at, 0);
+    assert_eq!(r1.updated_at, 0);
+    assert_eq!(r1.pushed_at, 0);
+}
+
+#[test]
+fn github_match_local_projects_exact_rename_and_external() {
+    let make_local = |pid: &str, remote: &str| ProjectRecord {
+        meta: ProjectMeta::default(),
+        id: pid.into(),
+        identity: String::new(),
+        name: pid.into(),
+        path: PathBuf::from(format!("/tmp/{pid}")),
+        root_label: "test".into(),
+        source_group: Group::Custom,
+        stacks: vec![],
+        total_bytes: 0,
+        source_bytes: 0,
+        artifact_bytes: 0,
+        artifacts: vec![],
+        source_last_modified: 0,
+        git: GitHealth {
+            is_repo: true,
+            normalized_remote: Some(remote.into()),
+            ..Default::default()
+        },
+        risk_flags: vec![],
+        sensitive_files: vec![],
+        local_databases: vec![],
+        duplicate_group_id: None,
+        ai: None,
+        repo_origin: RepoOrigin::Unknown,
+        origin_reason: String::new(),
+        ide_links: vec![],
+    };
+    let locals = vec![
+        make_local("local-exact", "github.com/demo-new/exact-app"),
+        make_local("local-renamed", "github.com/demo-old/renamed-app"),
+        make_local("local-ext", "github.com/other-org/renamed-app"),
+    ];
+    let mut repos = super::github_repos::parse_gh_repos(
+        r#"[
+            {"id":"r1","name":"exact-app","nameWithOwner":"demo-new/exact-app","url":"https://github.com/demo-new/exact-app","sshUrl":""},
+            {"id":"r2","name":"renamed-app","nameWithOwner":"demo-new/renamed-app","url":"https://github.com/demo-new/renamed-app","sshUrl":""},
+            {"id":"r3","name":"cloud-only","nameWithOwner":"demo-new/cloud-only","url":"https://github.com/demo-new/cloud-only","sshUrl":""}
+        ]"#,
+    )
+    .unwrap();
+    let owners = vec!["demo-old".to_owned(), "demo-new".to_owned()];
+    super::github_repos::match_local_projects(&mut repos, &locals, &owners);
+
+    assert_eq!(repos[0].local_project_ids, vec!["local-exact"]);
+    assert_eq!(repos[1].local_project_ids, vec!["local-renamed"]);
+    assert!(repos[2].local_project_ids.is_empty());
+}
+
+#[test]
+fn github_inherit_metadata_preserves_meta_and_ai() {
+    let old = GithubInventory {
+        login: "demo-new".into(),
+        synced_at: 1000,
+        repos: vec![GithubRepoRecord {
+            id: "R_1".into(),
+            name: "app".into(),
+            name_with_owner: "demo-new/app".into(),
+            description: "old desc".into(),
+            url: "https://github.com/demo-new/app".into(),
+            ssh_url: String::new(),
+            homepage_url: None,
+            is_private: true,
+            is_fork: false,
+            is_archived: false,
+            is_template: false,
+            parent_nwo: None,
+            primary_language: None,
+            topics: vec![],
+            default_branch: None,
+            disk_usage_bytes: 0,
+            stargazer_count: 1,
+            fork_count: 0,
+            created_at: 0,
+            updated_at: 0,
+            pushed_at: 0,
+            local_project_ids: vec![],
+            meta: ProjectMeta {
+                tags: vec!["core".into()],
+                note: "保留备注".into(),
+                rating: 5,
+                origin_override: None,
+            },
+            ai: Some(AiAssessment {
+                features: Vec::new(),
+                summary: "保留摘要".into(),
+                category: Category::Active,
+                recommended_action: Recommendation::Keep,
+                reason: "活跃项目".into(),
+                confidence: 0.9,
+                analyzed_at: 999,
+                provider: "deepseek".into(),
+            }),
+        }],
+    };
+    let mut fresh = super::github_repos::parse_gh_repos(
+        r#"[{"id":"R_1","name":"app","nameWithOwner":"demo-new/app","description":"new desc","url":"https://github.com/demo-new/app","sshUrl":""}]"#,
+    )
+    .unwrap();
+    super::github_repos::inherit_metadata(&mut fresh, &old);
+    assert_eq!(fresh[0].description, "new desc");
+    assert_eq!(fresh[0].meta.tags, vec!["core"]);
+    assert_eq!(fresh[0].meta.note, "保留备注");
+    assert_eq!(fresh[0].meta.rating, 5);
+    assert_eq!(
+        fresh[0].ai.as_ref().map(|a| a.summary.as_str()),
+        Some("保留摘要")
+    );
+}
+
+#[test]
+fn github_validate_nwo_rejects_injection_and_traversal() {
+    assert_eq!(
+        super::github_repos::validate_nwo("demo-new/my_app.v2").unwrap(),
+        ("demo-new", "my_app.v2")
+    );
+    for bad in [
+        "",
+        "only-one",
+        "a/b/c",
+        "../evil",
+        "demo-new/..",
+        "demo-new/.",
+        "-flag/repo",
+        "owner/-repo",
+        "owner/repo;rm -rf /",
+        "owner/repo name",
+        "owner/repo?x=1",
+        "owner/repo\n",
+    ] {
+        assert!(
+            super::github_repos::validate_nwo(bad).is_err(),
+            "expected error for {bad:?}"
+        );
+    }
+}
+
+#[test]
+fn github_clone_dest_rejects_cleanup_existing_and_symlink() {
+    let f = Fixture::new();
+    // Cleanup rejected
+    assert!(
+        super::github_repos::resolve_clone_dest(&f.c, "demo-new/app", Category::Cleanup).is_err()
+    );
+
+    // Valid active path succeeds
+    let (dir, dest) =
+        super::github_repos::resolve_clone_dest(&f.c, "demo-new/app", Category::Active).unwrap();
+    assert_eq!(dir, f.c.target_dir.join("active"));
+    assert_eq!(dest, dir.join("app"));
+
+    // Existing destination rejected
+    mkdir(&dest);
+    assert!(
+        super::github_repos::resolve_clone_dest(&f.c, "demo-new/app", Category::Active).is_err()
+    );
+
+    // Symlink parent rejected
+    let real_lab = f.s.home.join("real-lab");
+    mkdir(&real_lab);
+    mkdir(&f.c.target_dir);
+    symlink(&real_lab, f.c.target_dir.join("lab")).unwrap();
+    assert!(
+        super::github_repos::resolve_clone_dest(&f.c, "demo-new/other", Category::Lab).is_err()
+    );
+}
+
+#[test]
+fn store_github_cache_defaults_empty_and_persists_atomically() {
+    let f = Fixture::new();
+    let empty = f.s.github_cache().unwrap();
+    assert_eq!(empty.login, "");
+    assert!(empty.repos.is_empty());
+    assert_eq!(empty.synced_at, 0);
+
+    let inv = GithubInventory {
+        login: "demo-new".into(),
+        synced_at: 123456789,
+        repos: super::github_repos::parse_gh_repos(
+            r#"[{"id":"R_9","name":"demo","nameWithOwner":"demo-new/demo","url":"https://github.com/demo-new/demo","sshUrl":"","diskUsage":4}]"#,
+        )
+        .unwrap(),
+    };
+    f.s.save_github_cache(&inv).unwrap();
+    let loaded = f.s.github_cache().unwrap();
+    assert_eq!(loaded.login, "demo-new");
+    assert_eq!(loaded.synced_at, 123456789);
+    assert_eq!(loaded.repos.len(), 1);
+    assert_eq!(loaded.repos[0].disk_usage_bytes, 4096);
+    assert!(f.s.dir.join("github-cache.json").is_file());
+}
+
+// ---------- Phase 11: Sync Diff & Safe Push (local bare repo only) ----------
+
+fn run_git_ok(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("/usr/bin/git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_AUTHOR_NAME", "demo-new")
+        .env("GIT_AUTHOR_EMAIL", "demo-new@example.com")
+        .env("GIT_COMMITTER_NAME", "demo-new")
+        .env("GIT_COMMITTER_EMAIL", "demo-new@example.com")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .expect("git command should spawn");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed in {}\nstdout: {}\nstderr: {}",
+        dir.display(),
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+fn setup_bare_and_clone() -> (TempDir, PathBuf, PathBuf, GithubRepoRecord) {
+    let tmp = tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let bare = base.join("remote.git");
+    let work = base.join("demo-app");
+    fs::create_dir_all(&bare).unwrap();
+    run_git_ok(&bare, &["init", "--bare", "-b", "main"]);
+
+    let clone_out = Command::new("/usr/bin/git")
+        .args(["clone", bare.to_str().unwrap(), work.to_str().unwrap()])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .unwrap();
+    assert!(clone_out.status.success());
+
+    run_git_ok(&work, &["checkout", "-B", "main"]);
+    fs::write(work.join("README.md"), "# demo-app\n").unwrap();
+    run_git_ok(&work, &["add", "README.md"]);
+    run_git_ok(&work, &["commit", "-m", "initial commit"]);
+    run_git_ok(&work, &["push", "-u", "origin", "main"]);
+
+    let head_ts = run_git_ok(&work, &["log", "-1", "--format=%ct"])
+        .parse::<i64>()
+        .unwrap()
+        * 1000;
+
+    let repo = GithubRepoRecord {
+        id: "R_demo".into(),
+        name: "demo-app".into(),
+        name_with_owner: "demo-new/demo-app".into(),
+        description: "Demo repository".into(),
+        url: "https://github.com/demo-new/demo-app".into(),
+        ssh_url: "git@github.com:demo-new/demo-app.git".into(),
+        homepage_url: None,
+        is_private: true,
+        is_fork: false,
+        is_archived: false,
+        is_template: false,
+        parent_nwo: None,
+        primary_language: Some("Rust".into()),
+        topics: vec![],
+        default_branch: Some("main".into()),
+        disk_usage_bytes: 2048,
+        stargazer_count: 0,
+        fork_count: 0,
+        created_at: head_ts,
+        updated_at: head_ts,
+        pushed_at: head_ts,
+        local_project_ids: vec!["local-1".into()],
+        meta: ProjectMeta::default(),
+        ai: None,
+    };
+    (tmp, bare, work, repo)
+}
+
+#[test]
+fn github_sync_synced_and_cannot_push() {
+    let (_tmp, _bare, work, repo) = setup_bare_and_clone();
+    let diff =
+        super::github_repos::inspect_sync_diff_at(&repo, "local-1", "demo-app", &work, false)
+            .unwrap();
+    assert_eq!(diff.status, SyncStatus::Synced);
+    assert_eq!(diff.ahead_count, 0);
+    assert_eq!(diff.behind_count, 0);
+    assert_eq!(diff.dirty_count, 0);
+    assert_eq!(diff.untracked_count, 0);
+    assert_eq!(diff.branch.as_deref(), Some("main"));
+    assert_eq!(diff.upstream.as_deref(), Some("origin/main"));
+    assert!(!diff.can_push);
+    assert!(diff.push_blocked_reason.is_some());
+    assert!(super::github_repos::push_repo_at(&repo, "local-1", "demo-app", &work).is_err());
+}
+
+#[test]
+fn github_sync_ahead_and_push_to_bare_remote() {
+    let (_tmp, bare, work, repo) = setup_bare_and_clone();
+    fs::write(work.join("feature.txt"), "hello").unwrap();
+    run_git_ok(&work, &["add", "feature.txt"]);
+    run_git_ok(&work, &["commit", "-m", "feat: add feature"]);
+
+    fs::write(work.join("docs.md"), "notes").unwrap();
+    run_git_ok(&work, &["add", "docs.md"]);
+    run_git_ok(&work, &["commit", "-m", "docs: add notes"]);
+
+    let diff =
+        super::github_repos::inspect_sync_diff_at(&repo, "local-1", "demo-app", &work, false)
+            .unwrap();
+    assert_eq!(diff.status, SyncStatus::Ahead);
+    assert_eq!(diff.ahead_count, 2);
+    assert_eq!(diff.behind_count, 0);
+    assert_eq!(diff.ahead_commits.len(), 2);
+    assert_eq!(diff.ahead_commits[0].subject, "docs: add notes");
+    assert_eq!(diff.ahead_commits[1].subject, "feat: add feature");
+    assert!(diff.can_push);
+    assert!(diff.push_blocked_reason.is_none());
+
+    let (_out, after) =
+        super::github_repos::push_repo_at(&repo, "local-1", "demo-app", &work).unwrap();
+    assert_eq!(after.status, SyncStatus::Synced);
+    assert_eq!(after.ahead_count, 0);
+    assert!(!after.can_push);
+
+    let local_head = run_git_ok(&work, &["rev-parse", "HEAD"]);
+    let remote_head = run_git_ok(&bare, &["rev-parse", "refs/heads/main"]);
+    assert_eq!(local_head, remote_head);
+}
+
+#[test]
+fn github_sync_no_upstream_first_push_sets_tracking() {
+    let (_tmp, bare, work, repo) = setup_bare_and_clone();
+    run_git_ok(&work, &["checkout", "-b", "feat-demo"]);
+    fs::write(work.join("branch.txt"), "branch content").unwrap();
+    run_git_ok(&work, &["add", "branch.txt"]);
+    run_git_ok(&work, &["commit", "-m", "feat: branch commit"]);
+
+    let diff =
+        super::github_repos::inspect_sync_diff_at(&repo, "local-1", "demo-app", &work, false)
+            .unwrap();
+    assert_eq!(diff.status, SyncStatus::Ahead);
+    assert_eq!(diff.branch.as_deref(), Some("feat-demo"));
+    assert!(diff.upstream.is_none());
+    assert_eq!(diff.ahead_count, 1);
+    assert!(diff.summary.contains("自动建立上游追踪"));
+    assert!(diff.can_push);
+
+    let (_out, after) =
+        super::github_repos::push_repo_at(&repo, "local-1", "demo-app", &work).unwrap();
+    assert_eq!(after.status, SyncStatus::Synced);
+    assert_eq!(after.upstream.as_deref(), Some("origin/feat-demo"));
+
+    let remote_ref = run_git_ok(&bare, &["rev-parse", "refs/heads/feat-demo"]);
+    let local_ref = run_git_ok(&work, &["rev-parse", "HEAD"]);
+    assert_eq!(local_ref, remote_ref);
+}
+
+#[test]
+fn github_sync_behind_and_diverged_block_push() {
+    let (tmp, bare, work, repo) = setup_bare_and_clone();
+    let other = tmp.path().canonicalize().unwrap().join("other-clone");
+    let clone_out = Command::new("/usr/bin/git")
+        .args(["clone", bare.to_str().unwrap(), other.to_str().unwrap()])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .unwrap();
+    assert!(clone_out.status.success());
+
+    fs::write(other.join("remote-update.txt"), "from cloud").unwrap();
+    run_git_ok(&other, &["add", "remote-update.txt"]);
+    run_git_ok(&other, &["commit", "-m", "chore: cloud update"]);
+    run_git_ok(&other, &["push", "origin", "main"]);
+
+    // Fetch updates remote-tracking refs without modifying worktree
+    let behind =
+        super::github_repos::inspect_sync_diff_at(&repo, "local-1", "demo-app", &work, true)
+            .unwrap();
+    assert!(behind.fetched);
+    assert_eq!(behind.status, SyncStatus::Behind);
+    assert_eq!(behind.ahead_count, 0);
+    assert_eq!(behind.behind_count, 1);
+    assert_eq!(behind.behind_commits.len(), 1);
+    assert_eq!(behind.behind_commits[0].subject, "chore: cloud update");
+    assert!(!behind.can_push);
+    assert!(super::github_repos::push_repo_at(&repo, "local-1", "demo-app", &work).is_err());
+
+    // Now make a local commit to diverge
+    fs::write(work.join("local-update.txt"), "from local").unwrap();
+    run_git_ok(&work, &["add", "local-update.txt"]);
+    run_git_ok(&work, &["commit", "-m", "feat: local diverge"]);
+
+    let diverged =
+        super::github_repos::inspect_sync_diff_at(&repo, "local-1", "demo-app", &work, false)
+            .unwrap();
+    assert_eq!(diverged.status, SyncStatus::Diverged);
+    assert_eq!(diverged.ahead_count, 1);
+    assert_eq!(diverged.behind_count, 1);
+    assert!(!diverged.can_push);
+    assert!(super::github_repos::push_repo_at(&repo, "local-1", "demo-app", &work).is_err());
+}
+
+#[test]
+fn github_sync_dirty_only_and_archived_block_push() {
+    let (_tmp, _bare, work, mut repo) = setup_bare_and_clone();
+    // Uncommitted edits only
+    fs::write(work.join("README.md"), "# modified\n").unwrap();
+    fs::write(work.join("draft.txt"), "wip").unwrap();
+
+    let dirty =
+        super::github_repos::inspect_sync_diff_at(&repo, "local-1", "demo-app", &work, false)
+            .unwrap();
+    assert_eq!(dirty.status, SyncStatus::DirtyOnly);
+    assert_eq!(dirty.dirty_count, 1);
+    assert_eq!(dirty.untracked_count, 1);
+    assert_eq!(dirty.changed_files.len(), 2);
+    assert!(!dirty.can_push);
+    assert!(dirty
+        .push_blocked_reason
+        .as_deref()
+        .unwrap()
+        .contains("commit"));
+    assert!(super::github_repos::push_repo_at(&repo, "local-1", "demo-app", &work).is_err());
+
+    // Commit the change, but mark repo as archived
+    run_git_ok(&work, &["add", "README.md", "draft.txt"]);
+    run_git_ok(&work, &["commit", "-m", "feat: commit work"]);
+    repo.is_archived = true;
+
+    let archived =
+        super::github_repos::inspect_sync_diff_at(&repo, "local-1", "demo-app", &work, false)
+            .unwrap();
+    assert_eq!(archived.status, SyncStatus::Ahead);
+    assert_eq!(archived.ahead_count, 1);
+    assert!(!archived.can_push);
+    assert!(archived
+        .push_blocked_reason
+        .as_deref()
+        .unwrap()
+        .contains("归档"));
+    assert!(super::github_repos::push_repo_at(&repo, "local-1", "demo-app", &work).is_err());
+}
+
+#[test]
+fn github_sync_detached_head_and_invalid_branch_names_rejected() {
+    let (_tmp, _bare, work, repo) = setup_bare_and_clone();
+    let head = run_git_ok(&work, &["rev-parse", "HEAD"]);
+    run_git_ok(&work, &["checkout", "--detach", &head]);
+
+    let diff =
+        super::github_repos::inspect_sync_diff_at(&repo, "local-1", "demo-app", &work, false)
+            .unwrap();
+    assert_eq!(diff.status, SyncStatus::DetachedHead);
+    assert!(!diff.can_push);
+    assert!(super::github_repos::push_repo_at(&repo, "local-1", "demo-app", &work).is_err());
+
+    for bad in [
+        "",
+        " main",
+        "main ",
+        "-force",
+        "a..b",
+        "feat branch",
+        "bad@{0}",
+        "bad/",
+        "bad.lock",
+    ] {
+        assert!(
+            super::github_repos::validate_branch_name(bad).is_err(),
+            "expected invalid branch error for {bad:?}"
+        );
+    }
+    assert!(super::github_repos::validate_branch_name("feat/sync-push_v2").is_ok());
+}
+
+#[test]
+fn github_push_updates_store_caches_and_logs() {
+    let f = Fixture::new();
+    let bare = f.s.home.join("remote-store.git");
+    let work = f.root.join("demo-app");
+    fs::create_dir_all(&bare).unwrap();
+    run_git_ok(&bare, &["init", "--bare", "-b", "main"]);
+    let clone_out = Command::new("/usr/bin/git")
+        .args(["clone", bare.to_str().unwrap(), work.to_str().unwrap()])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .unwrap();
+    assert!(clone_out.status.success());
+    run_git_ok(&work, &["checkout", "-B", "main"]);
+    fs::write(work.join("package.json"), r#"{"name":"demo-app"}"#).unwrap();
+    run_git_ok(&work, &["add", "package.json"]);
+    run_git_ok(&work, &["commit", "-m", "init"]);
+    run_git_ok(&work, &["push", "-u", "origin", "main"]);
+
+    // Scan local project and pretend its normalized_remote matches demo-new/demo-app
+    let mut report = f.scan();
+    let proj_idx = report
+        .projects
+        .iter()
+        .position(|p| p.path == work)
+        .expect("demo-app scanned");
+    let project_id = report.projects[proj_idx].id.clone();
+
+    // Create a local commit ahead of bare remote
+    fs::write(work.join("index.js"), "console.log('hi')").unwrap();
+    run_git_ok(&work, &["add", "index.js"]);
+    run_git_ok(&work, &["commit", "-m", "feat: index"]);
+
+    // Update cached record so match_local_projects matches demo-new/demo-app
+    report.projects[proj_idx].git.normalized_remote = Some("github.com/demo-new/demo-app".into());
+    report.projects[proj_idx].git.ahead_count = 1;
+    f.s.update(&report).unwrap();
+
+    let inv = GithubInventory {
+        login: "demo-new".into(),
+        synced_at: 1000,
+        repos: vec![GithubRepoRecord {
+            id: "R_store".into(),
+            name: "demo-app".into(),
+            name_with_owner: "demo-new/demo-app".into(),
+            description: "demo".into(),
+            url: "https://github.com/demo-new/demo-app".into(),
+            ssh_url: String::new(),
+            homepage_url: None,
+            is_private: true,
+            is_fork: false,
+            is_archived: false,
+            is_template: false,
+            parent_nwo: None,
+            primary_language: Some("JavaScript".into()),
+            topics: vec![],
+            default_branch: Some("main".into()),
+            disk_usage_bytes: 1024,
+            stargazer_count: 0,
+            fork_count: 0,
+            created_at: 1000,
+            updated_at: 1000,
+            pushed_at: 1000,
+            local_project_ids: vec![project_id.clone()],
+            meta: ProjectMeta::default(),
+            ai: None,
+        }],
+    };
+    f.s.save_github_cache(&inv).unwrap();
+
+    let res = super::github_repos::push_github_repo(&f.s, "R_store", &project_id).unwrap();
+    assert_eq!(res.diff.status, SyncStatus::Synced);
+    assert_eq!(res.log.action, Action::GitPush);
+    assert_eq!(res.log.status, Status::Success);
+    assert_eq!(res.project.git.ahead_count, 0);
+    assert!(res.repo.pushed_at > 1000);
+
+    let logs = f.s.logs().unwrap();
+    assert!(logs
+        .iter()
+        .any(|l| l.action == Action::GitPush && l.status == Status::Success));
+    let saved_inv = f.s.github_cache().unwrap();
+    assert_eq!(saved_inv.repos[0].pushed_at, res.repo.pushed_at);
+}
+
+#[test]
+fn github_parse_gh_scopes_extracts_delete_repo() {
+    let without_delete = r#"github.com
+  ✓ Logged in to github.com account demo-new (keyring)
+  - Active account: true
+  - Git operations protocol: https
+  - Token scopes: 'gist', 'read:org', 'repo'
+"#;
+    let scopes = super::github_repos::parse_gh_scopes(without_delete);
+    assert_eq!(scopes, vec!["gist", "read:org", "repo"]);
+    assert!(!scopes.iter().any(|s| s == "delete_repo"));
+
+    let with_delete = r#"github.com
+  ✓ Logged in to github.com account demo-new (keyring)
+  - Token scopes: 'gist', 'read:org', 'repo', 'delete_repo', 'workflow'
+"#;
+    let scopes2 = super::github_repos::parse_gh_scopes(with_delete);
+    assert!(scopes2.iter().any(|s| s == "delete_repo"));
+    assert_eq!(
+        scopes2,
+        vec!["gist", "read:org", "repo", "delete_repo", "workflow"]
+    );
+}
+
+#[test]
+fn github_validate_delete_confirmation_enforces_exact_match_and_owner() {
+    let repo = GithubRepoRecord {
+        id: "R_del".into(),
+        name: "demo-app".into(),
+        name_with_owner: "demo-new/demo-app".into(),
+        description: String::new(),
+        url: "https://github.com/demo-new/demo-app".into(),
+        ssh_url: String::new(),
+        homepage_url: None,
+        is_private: true,
+        is_fork: false,
+        is_archived: false,
+        is_template: false,
+        parent_nwo: None,
+        primary_language: None,
+        topics: vec![],
+        default_branch: Some("main".into()),
+        disk_usage_bytes: 0,
+        stargazer_count: 0,
+        fork_count: 0,
+        created_at: 0,
+        updated_at: 0,
+        pushed_at: 0,
+        local_project_ids: vec![],
+        meta: ProjectMeta::default(),
+        ai: None,
+    };
+
+    assert!(super::github_repos::validate_delete_confirmation(
+        &repo,
+        "demo-new/demo-app",
+        "demo-new"
+    )
+    .is_ok());
+    assert!(super::github_repos::validate_delete_confirmation(
+        &repo,
+        " demo-new/demo-app ",
+        "DEMO-NEW"
+    )
+    .is_ok());
+    // Exact case-sensitive match required
+    assert!(super::github_repos::validate_delete_confirmation(
+        &repo,
+        "Demo-New/demo-app",
+        "demo-new"
+    )
+    .is_err());
+    assert!(
+        super::github_repos::validate_delete_confirmation(&repo, "demo-app", "demo-new").is_err()
+    );
+    assert!(super::github_repos::validate_delete_confirmation(&repo, "", "demo-new").is_err());
+    // Owner mismatch against logged-in user rejected
+    assert!(super::github_repos::validate_delete_confirmation(
+        &repo,
+        "demo-new/demo-app",
+        "demo-old"
+    )
+    .is_err());
+}
+
+#[test]
+fn model_http_error_reports_provider_detail() {
+    for body in [
+        r#"{"error":{"message":"Rate limit reached","type":"requests"},"message":"other"}"#,
+        r#"{"error":{"code":429,"message":"Rate limit reached","status":"RESOURCE_EXHAUSTED"}}"#,
+        r#"{"message":"Rate limit reached"}"#,
+        r#"{"error":"Rate limit reached"}"#,
+        "  Rate\nlimit \t reached  ",
+    ] {
+        assert_eq!(
+            ai::format_http_error(429, body),
+            "模型服务 HTTP 429 · Rate limit reached"
+        );
+    }
+    assert_eq!(ai::format_http_error(502, "  "), "模型服务 HTTP 502");
+}
+
+#[test]
+fn model_http_error_masks_credentials_before_clipping() {
+    let body = format!(
+        "拒绝 sk-proj-private Bearer private AIzaprivate ghp_private https://host/?key=private Authorization: Bearer private {}",
+        "错".repeat(300)
+    );
+    let error = ai::format_http_error(401, &body);
+    let detail = error.strip_prefix("模型服务 HTTP 401 · 拒绝 ").unwrap();
+    assert!(!detail.contains("private"));
+    assert_eq!(detail.matches("[已隐藏]").count(), 6);
+    assert_eq!(detail.chars().count() + 3, 160);
+}
+
+#[test]
+fn ai_parse_tolerates_nulls_casing_synonyms_and_array_trailing_commas() {
+    let raw = r#"```json
+    {
+      "summary": "用于团队内部发票识别与报销汇总工具。",
+      "features": null,
+      "category": "Active",
+      "recommendedAction": "cleanArtifacts",
+      "reason": null,
+      "confidence": "88%"
+    }
+    ```"#;
+    let parsed = ai::parse(raw, "deepseek".into()).unwrap();
+    assert_eq!(parsed.category, Category::Active);
+    assert_eq!(parsed.recommended_action, Recommendation::CleanArtifacts);
+    assert!(parsed.features.is_empty());
+    assert!((parsed.confidence - 0.88).abs() < 1e-6);
+
+    let trailing_arr = r#"{
+      "summary": "演示工具",
+      "features": ["功能一", "功能二",],
+      "category": "demo",
+      "recommended_action": "delete",
+      "confidence": 0.9,
+    }"#;
+    let parsed2 = ai::parse(trailing_arr, "deepseek".into()).unwrap();
+    assert_eq!(parsed2.category, Category::Lab);
+    assert_eq!(parsed2.recommended_action, Recommendation::Trash);
+    assert_eq!(parsed2.features, vec!["功能一", "功能二"]);
+
+    assert!(ai::is_retryable_error("模型服务 HTTP 429 · Rate limit"));
+    assert!(ai::is_retryable_error("连接模型服务超时（90s）"));
+    assert!(!ai::is_retryable_error(
+        "模型服务 HTTP 402 · Insufficient Balance"
+    ));
+    assert!(!ai::is_retryable_error(
+        "模型服务 HTTP 401 · Invalid API key"
+    ));
 }

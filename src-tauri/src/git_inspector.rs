@@ -564,7 +564,7 @@ pub fn inspect(dir: &Path, local: &LocalIdentity) -> GitHealth {
         .count();
     if !status.contains("branch.oid (initial)") {
         let log = get(
-            &["log", "-8", "--no-show-signature", "--format=%ct%x00%s"],
+            &["log", "-10", "--no-show-signature", "--format=%ct%x00%s"],
             false,
         );
         for line in log.lines() {

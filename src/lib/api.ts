@@ -7,10 +7,14 @@ import type {
   Category,
   ConfigView,
   ExecutionReport,
+  GithubInventory,
+  GithubRepoRecord,
+  GithubSyncDiff,
   IdeInfo,
   MetaPatch,
   PlannedAction,
   ProjectRecord,
+  PushResult,
   ScanProgressEvent,
   ScanReport,
 } from '../types'
@@ -45,6 +49,32 @@ export const api = {
   index: () => invoke<string>('export_index_md'),
   detectGitOwners: () => invoke<string[]>('detect_git_owners'),
   verifyGithubForks: () => invoke<ProjectRecord[]>('verify_github_forks'),
+  githubInventory: () => invoke<GithubInventory>('get_github_inventory'),
+  syncGithubRepos: () => invoke<GithubInventory>('sync_github_repos'),
+  githubReadme: (nameWithOwner: string) =>
+    invoke<string>('get_github_readme', { nameWithOwner }),
+  githubMeta: (repoId: string, patch: MetaPatch) =>
+    invoke<GithubRepoRecord>('update_github_repo_meta', { repoId, patch }),
+  batchGithubMeta: (repoIds: string[], patch: MetaPatch) =>
+    invoke<GithubRepoRecord[]>('batch_update_github_repo_meta', { repoIds, patch }),
+  analyzeGithubRepo: (repoId: string) =>
+    invoke<GithubRepoRecord>('analyze_github_repo', { repoId }),
+  analyzeGithubRepos: (repoIds: string[]) =>
+    invoke<GithubRepoRecord[]>('analyze_github_repos', { repoIds }),
+  setGithubRepoArchived: (repoId: string, archived: boolean) =>
+    invoke<GithubRepoRecord>('set_github_repo_archived', { repoId, archived }),
+  setGithubRepoVisibility: (repoId: string, isPrivate: boolean) =>
+    invoke<GithubRepoRecord>('set_github_repo_visibility', { repoId, isPrivate }),
+  cloneGithubRepo: (repoId: string, category: Category) =>
+    invoke<string>('clone_github_repo', { repoId, category }),
+  githubSyncDiff: (repoId: string, projectId: string, fetch?: boolean) =>
+    invoke<GithubSyncDiff>('inspect_github_sync_diff', { repoId, projectId, fetch }),
+  pushGithubRepo: (repoId: string, projectId: string) =>
+    invoke<PushResult>('push_github_repo', { repoId, projectId }),
+  checkGithubDeleteScope: () => invoke<boolean>('check_github_delete_scope'),
+  deleteGithubRepo: (repoId: string, confirmNwo: string) =>
+    invoke<ActionLogEntry>('delete_github_repo', { repoId, confirmNwo }),
+  openUrl: (url: string) => invoke<void>('open_external_url', { url }),
   ides: () => invoke<IdeInfo[]>('detect_ides'),
   reveal: (path: string) => invoke<void>('reveal_in_finder', { path }),
   terminal: (path: string) => invoke<void>('open_in_terminal', { path }),

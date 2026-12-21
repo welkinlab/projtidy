@@ -192,11 +192,11 @@ export function OverviewView() {
             </button>
             <button
               disabled={!clean.length}
-              title="将建议清理项目加入废纸篓队列，不会执行"
-              onClick={() => enqueue(clean.map((p) => plan(p, 'trash_project')))}
+              title="预览并确认将建议清理项目移入废纸篓"
+              onClick={() => enqueue(clean.map((p) => plan(p, 'trash_project')), true)}
             >
               <Trash2 className="red" />
-              建议清理 · {clean.length} 项加入废纸篓队列
+              建议清理 · {clean.length} 项移入废纸篓…
               <ChevronRight />
             </button>
           </div>

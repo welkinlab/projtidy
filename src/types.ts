@@ -10,6 +10,8 @@ export type Action =
   | 'ignore'
   | 'undo_move'
   | 'clean_ide_record'
+  | 'git_push'
+  | 'delete_github_repo'
 export type IdeKind = 'orca' | 'jetbrains' | 'vscode_family'
 export type RiskFlag =
   | 'unpushed_commits'
@@ -71,6 +73,7 @@ export interface GitHealth {
 
 export interface AiAssessment {
   summary: string
+  features?: string[]
   category: Category
   recommendedAction: Recommendation
   reason: string
@@ -203,6 +206,90 @@ export interface IdeInfo {
   path: string
 }
 
+export interface GithubRepoRecord {
+  id: string
+  name: string
+  nameWithOwner: string
+  description: string
+  url: string
+  sshUrl: string
+  homepageUrl: string | null
+  isPrivate: boolean
+  isFork: boolean
+  isArchived: boolean
+  isTemplate: boolean
+  parentNwo: string | null
+  primaryLanguage: string | null
+  topics: string[]
+  defaultBranch: string | null
+  diskUsageBytes: number
+  stargazerCount: number
+  forkCount: number
+  createdAt: number
+  updatedAt: number
+  pushedAt: number
+  localProjectIds: string[]
+  meta: ProjectMeta
+  ai: AiAssessment | null
+}
+
+export interface GithubInventory {
+  login: string
+  repos: GithubRepoRecord[]
+  syncedAt: number
+}
+
+export type SyncStatus =
+  | 'synced'
+  | 'ahead'
+  | 'behind'
+  | 'diverged'
+  | 'dirty_only'
+  | 'no_upstream'
+  | 'remote_newer'
+  | 'detached_head'
+  | 'error'
+
+export interface CommitBrief {
+  hash: string
+  timestamp: number
+  subject: string
+}
+
+export interface GithubSyncDiff {
+  repoId: string
+  projectId: string
+  projectName: string
+  projectPath: string
+  status: SyncStatus
+  summary: string
+  branch: string | null
+  defaultBranch: string | null
+  upstream: string | null
+  aheadCount: number
+  behindCount: number
+  dirtyCount: number
+  untrackedCount: number
+  stashCount: number
+  aheadCommits: CommitBrief[]
+  behindCommits: CommitBrief[]
+  changedFiles: string[]
+  localLastCommitAt: number | null
+  remotePushedAt: number
+  fetched: boolean
+  canPush: boolean
+  pushBlockedReason: string | null
+  isArchived: boolean
+}
+
+export interface PushResult {
+  diff: GithubSyncDiff
+  project: ProjectRecord
+  repo: GithubRepoRecord
+  output: string
+  log: ActionLogEntry
+}
+
 export interface AppConfig {
   scanRoots: ScanRoot[]
   targetDir: string
@@ -215,12 +302,16 @@ export interface AppConfig {
 
 export type ConfigView = AppConfig & { ai: AiConfig & { hasApiKey: boolean } }
 
-export type View = 'overview' | 'projects' | 'risks' | 'history' | 'settings'
+export type View = 'overview' | 'projects' | 'risks' | 'github' | 'history' | 'settings'
 export type Theme = 'system' | 'light' | 'dark'
+export type AgeBucket = 'within_1m' | '1m_6m' | '6m_1y' | '1y_2y' | '2y_3y' | '3y_plus'
+export type SizeBucket = 'gte_1g' | '500m_1g' | '100m_500m' | '10m_100m' | 'lt_10m'
 export type Target = {
   id?: string
   category?: Category
   origin?: RepoOrigin
+  age?: AgeBucket
+  size?: SizeBucket
   tag?: string
   smart?: 'heavy' | 'stale' | 'private' | 'noGit' | 'star'
   root?: string

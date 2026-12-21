@@ -1,4 +1,4 @@
-import type { ProjectRecord, Target, Category, RepoOrigin } from '../types'
+import type { AgeBucket, ProjectRecord, SizeBucket, Target, Category, RepoOrigin } from '../types'
 import { categories, entries, origins } from './format'
 export const folders = entries(categories).filter(
   (pair): pair is [Category, string] => pair[0] !== 'none',
@@ -8,6 +8,82 @@ export const originFolders: [RepoOrigin, string][] = [
   ['fork', origins.fork],
   ['third_party', origins.third_party],
 ]
+export const ageBuckets: [AgeBucket, string][] = [
+  ['within_1m', '1 个月内'],
+  ['1m_6m', '1–6 个月'],
+  ['6m_1y', '半年–1 年'],
+  ['1y_2y', '1–2 年'],
+  ['2y_3y', '2–3 年'],
+  ['3y_plus', '3 年及以上'],
+]
+export const ageBucketLabels = Object.fromEntries(ageBuckets) as Record<AgeBucket, string>
+export const sizeBuckets: [SizeBucket, string][] = [
+  ['gte_1g', '1 GB 及以上'],
+  ['500m_1g', '500 MB–1 GB'],
+  ['100m_500m', '100–500 MB'],
+  ['10m_100m', '10–100 MB'],
+  ['lt_10m', '10 MB 以下'],
+]
+export const sizeBucketLabels = Object.fromEntries(sizeBuckets) as Record<SizeBucket, string>
+
+const MB = 1024 ** 2
+const GB = 1024 ** 3
+export function inSizeBucket(totalBytes: number, bucket: SizeBucket) {
+  switch (bucket) {
+    case 'gte_1g':
+      return totalBytes >= GB
+    case '500m_1g':
+      return totalBytes >= 500 * MB && totalBytes < GB
+    case '100m_500m':
+      return totalBytes >= 100 * MB && totalBytes < 500 * MB
+    case '10m_100m':
+      return totalBytes >= 10 * MB && totalBytes < 100 * MB
+    case 'lt_10m':
+      return totalBytes < 10 * MB
+  }
+}
+
+const DAY_MS = 86400000
+export function inAgeBucket(ts: number, bucket: AgeBucket, now = Date.now()) {
+  if (!ts || ts <= 0) return false
+  const days = (now - ts) / DAY_MS
+  switch (bucket) {
+    case 'within_1m':
+      return days <= 30
+    case '1m_6m':
+      return days > 30 && days <= 180
+    case '6m_1y':
+      return days > 180 && days <= 365
+    case '1y_2y':
+      return days > 365 && days <= 730
+    case '2y_3y':
+      return days > 730 && days < 1095
+    case '3y_plus':
+      return days >= 1095
+  }
+}
+
+export function matchesAgeFilter(ts: number, filter: string, now = Date.now()) {
+  if (!filter) return true
+  if (!ts || ts <= 0) return false
+  const days = (now - ts) / DAY_MS
+  switch (filter) {
+    case 'within_1m':
+      return days <= 30
+    case 'gt_1m':
+      return days > 30
+    case 'gt_6m':
+      return days > 180
+    case 'gt_1y':
+      return days > 365
+    case 'gt_2y':
+      return days > 730
+    case 'gt_3y':
+      return days >= 1095
+    default:
+      return days > Number(filter)
+  }
+}
 export const cardZoom = { min: 195, max: 340, step: 12, initial: 232 }
 export const mime = 'application/x-projtidy-projects'
 export const smart = {
@@ -20,6 +96,8 @@ export const smart = {
 export function inFolder(p: ProjectRecord, t: Target) {
   if (t.category) return p.ai?.category === t.category
   if (t.origin) return p.repoOrigin === t.origin
+  if (t.age) return inAgeBucket(p.sourceLastModified, t.age)
+  if (t.size) return inSizeBucket(p.totalBytes, t.size)
   if (t.tag) return p.meta.tags.includes(t.tag)
   if (t.root) return p.rootLabel === t.root
   if (t.preset === 'large') return p.artifactBytes > 0
@@ -44,6 +122,8 @@ export function inFolder(p: ProjectRecord, t: Target) {
 export function titleOf(t: Target) {
   if (t.category) return categories[t.category]
   if (t.origin) return origins[t.origin]
+  if (t.age) return '最后修改 · ' + ageBucketLabels[t.age]
+  if (t.size) return '文件大小 · ' + sizeBucketLabels[t.size]
   if (t.smart) return smart[t.smart]
   if (t.tag) return '#' + t.tag
   if (t.root) return t.root

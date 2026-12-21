@@ -22,6 +22,7 @@ import { api } from '../lib/api'
 import { byGroup, entries, groups, providers } from '../lib/format'
 import { useWorkspace } from '../lib/workspace'
 import type { AiConfig, AppConfig, Provider, ScanRoot } from '../types'
+import { Select } from './Select'
 
 type SettingsTab = 'ai' | 'github' | 'scan' | 'archive'
 
@@ -99,6 +100,7 @@ const example = [
   {
     projectId: '使用导出的项目 ID',
     summary: '图表交互演示',
+    features: ['按日期筛选销售数据', '切换折线图和柱状图'],
     category: 'lab',
     recommendedAction: 'keep',
     reason: '用于验证交互',
@@ -445,6 +447,9 @@ export function SettingsView() {
                       {aiReady ? (provider === 'ollama' ? '本机模式' : '密钥已就绪') : '待配置密钥'}
                     </span>
                   </div>
+                  <p className="muted">
+                    本地项目分析会将文档、源码路径及最多 3 个入口源码片段等发送给所选模型。系统会过滤疑似凭据行，敏感项目建议使用本机模型。
+                  </p>
                   <div className="providers">
                     {entries(providers).map(([p, label]) => (
                       <button
@@ -489,25 +494,22 @@ export function SettingsView() {
                       />
                     </label>
                     {!!models.length && (
-                      <select
-                        aria-label="快速切换模型"
+                      <Select
+                        ariaLabel="快速切换模型"
+                        placeholder="自定义模型"
                         value={models.includes(ai.model) ? ai.model : ''}
-                        onChange={(e) => model({ model: e.target.value })}
-                      >
-                        <option disabled value="">
-                          自定义模型
-                        </option>
-                        {models.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                            {m === 'deepseek-chat'
-                              ? ' · 推荐，性价比高'
+                        onChange={(v) => model({ model: v })}
+                        options={models.map((m) => ({
+                          value: m,
+                          label: m,
+                          hint:
+                            m === 'deepseek-chat'
+                              ? '推荐，性价比高'
                               : m === 'deepseek-reasoner'
-                                ? ' · 深度推理'
-                                : ''}
-                          </option>
-                        ))}
-                      </select>
+                                ? '深度推理'
+                                : undefined,
+                        }))}
+                      />
                     )}
                     {provider === 'ollama' && (
                       <button type="button" onClick={loadModels}>
@@ -593,7 +595,7 @@ export function SettingsView() {
                   </h3>
                   <p className="muted">
                     无需配置密钥。导出脱敏摘要交给任意 AI 工具分析后，再导入结果；请在分享前检查
-                    README 节选、清单描述和提交标题。
+                    文档与源码节选、相对路径、清单描述和提交标题。
                   </p>
                   <div className="row wrap">
                     <button
@@ -754,17 +756,17 @@ export function SettingsView() {
                                 {r.path}
                               </code>
                             </label>
-                            <select
-                              aria-label={r.label + ' 深度'}
-                              value={r.depth}
+                            <Select
+                              ariaLabel={r.label + ' 深度'}
+                              value={String(r.depth)}
                               disabled={r.group === 'standalone'}
-                              onChange={(e) => editRoot(r, { depth: Number(e.target.value) })}
-                            >
-                              <option value="1">深度 1</option>
-                              <option value="2">深度 2</option>
-                              <option value="3">深度 3</option>
-                              <option value="4">深度 4</option>
-                            </select>
+                              align="end"
+                              options={[1, 2, 3, 4].map((d) => ({
+                                value: String(d),
+                                label: `深度 ${d}`,
+                              }))}
+                              onChange={(v) => editRoot(r, { depth: Number(v) })}
+                            />
                             <button
                               type="button"
                               className="icon"

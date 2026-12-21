@@ -1,5 +1,5 @@
 use crate::{
-    ai_analyzer as ai, executor, git_inspector, ide_links,
+    ai_analyzer as ai, executor, git_inspector, github_repos, ide_links,
     models::*,
     scanner,
     store::{self, Store},
@@ -121,6 +121,7 @@ fn apply_category(p: &mut ProjectRecord, category: Category) {
         ai.category = category;
     } else {
         p.ai = Some(AiAssessment {
+            features: Vec::new(),
             summary: String::new(),
             category,
             recommended_action: Recommendation::Keep,
@@ -492,6 +493,261 @@ pub fn open_privacy_settings() -> Reply<()> {
         .map_err(error)?;
     if !status.success() {
         return Err("无法打开隐私设置".into());
+    }
+    Ok(())
+}
+
+// ---------- Phase 10: GitHub Cloud Repo Asset Library ----------
+
+fn apply_ai_category(ai_slot: &mut Option<AiAssessment>, category: Category) {
+    if let Some(ai) = ai_slot {
+        ai.category = category;
+    } else {
+        *ai_slot = Some(AiAssessment {
+            features: Vec::new(),
+            summary: String::new(),
+            category,
+            recommended_action: Recommendation::Keep,
+            reason: "手动分类".into(),
+            confidence: 1.0,
+            analyzed_at: now(),
+            provider: "manual".into(),
+        });
+    }
+}
+
+pub(crate) fn patch_github_many(
+    s: &Store,
+    ids: &[String],
+    patch: MetaPatch,
+) -> Result<Vec<GithubRepoRecord>> {
+    ensure!(!ids.is_empty(), "未选择仓库");
+    ensure!(patch.rating.unwrap_or(0) <= 5, "评分须在 0 到 5 之间");
+    ensure!(
+        patch.note.as_deref().unwrap_or("").chars().count() <= 4000,
+        "备注最多 4000 个字符"
+    );
+    let replacement = patch.tags.as_deref().map(normalized_tags).transpose()?;
+    let add = normalized_tags(patch.add_tags.as_deref().unwrap_or_default())?;
+    let remove = normalized_tags(patch.remove_tags.as_deref().unwrap_or_default())?;
+    let mut inv = s.github_cache()?;
+    let mut changed = vec![];
+    let mut seen = std::collections::HashSet::new();
+    for id in ids.iter().filter(|id| seen.insert(*id)) {
+        let r = inv
+            .repos
+            .iter_mut()
+            .find(|r| &r.id == id)
+            .context("仓库不在缓存中，请先同步 GitHub")?;
+        if let Some(tags) = &replacement {
+            r.meta.tags.clone_from(tags);
+        }
+        for tag in &add {
+            if !r.meta.tags.contains(tag) {
+                r.meta.tags.push(tag.clone());
+            }
+        }
+        r.meta.tags.retain(|t| !remove.contains(t));
+        ensure!(r.meta.tags.len() <= 30, "每个仓库最多 30 个标签");
+        if let Some(note) = &patch.note {
+            r.meta.note.clone_from(note);
+        }
+        if let Some(rating) = patch.rating {
+            r.meta.rating = rating;
+        }
+        if let Some(category) = patch.category {
+            apply_ai_category(&mut r.ai, category);
+        }
+        changed.push(r.clone());
+    }
+    s.save_github_cache(&inv)?;
+    Ok(changed)
+}
+
+#[tauri::command]
+pub async fn get_github_inventory() -> Reply<GithubInventory> {
+    work(|s| {
+        let mut inv = s.github_cache()?;
+        github_repos::refresh_local_links(&s, &mut inv);
+        Ok(inv)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sync_github_repos() -> Reply<GithubInventory> {
+    let _guard = WRITER.lock().await;
+    work(|s| github_repos::sync_repos(&s)).await
+}
+
+#[tauri::command]
+pub async fn get_github_readme(name_with_owner: String) -> Reply<String> {
+    tauri::async_runtime::spawn_blocking(move || github_repos::fetch_readme(&name_with_owner))
+        .await
+        .map_err(error)?
+        .map_err(error)
+}
+
+#[tauri::command]
+pub async fn update_github_repo_meta(repo_id: String, patch: MetaPatch) -> Reply<GithubRepoRecord> {
+    let _guard = WRITER.lock().await;
+    work(move |s| {
+        patch_github_many(&s, &[repo_id], patch)?
+            .pop()
+            .context("仓库不在缓存中")
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn batch_update_github_repo_meta(
+    repo_ids: Vec<String>,
+    patch: MetaPatch,
+) -> Reply<Vec<GithubRepoRecord>> {
+    let _guard = WRITER.lock().await;
+    work(move |s| patch_github_many(&s, &repo_ids, patch)).await
+}
+
+async fn analyze_github(ids: Vec<String>) -> Result<Vec<GithubRepoRecord>> {
+    let _guard = WRITER.lock().await;
+    let s = Store::local()?;
+    let mut inv = s.github_cache()?;
+    github_repos::refresh_local_links(&s, &mut inv);
+    let c = s.config()?;
+    let key = s.key(&c.ai)?;
+    let mut result = vec![];
+    for repo_id in ids {
+        let idx = inv
+            .repos
+            .iter()
+            .position(|r| r.id == repo_id)
+            .context("仓库不在缓存中，请先同步 GitHub")?;
+        let nwo = inv.repos[idx].name_with_owner.clone();
+        let readme = tauri::async_runtime::spawn_blocking(move || github_repos::fetch_readme(&nwo))
+            .await??;
+        let assessment =
+            github_repos::analyze_repo(&c.ai, key.as_deref(), &inv.repos[idx], &readme).await?;
+        inv.repos[idx].ai = Some(assessment);
+        result.push(inv.repos[idx].clone());
+        s.save_github_cache(&inv)?;
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn analyze_github_repo(repo_id: String) -> Reply<GithubRepoRecord> {
+    analyze_github(vec![repo_id])
+        .await
+        .map_err(error)?
+        .pop()
+        .ok_or_else(|| "仓库不存在".into())
+}
+
+#[tauri::command]
+pub async fn analyze_github_repos(repo_ids: Vec<String>) -> Reply<Vec<GithubRepoRecord>> {
+    analyze_github(repo_ids).await.map_err(error)
+}
+
+#[tauri::command]
+pub async fn set_github_repo_archived(repo_id: String, archived: bool) -> Reply<GithubRepoRecord> {
+    let _guard = WRITER.lock().await;
+    work(move |s| {
+        let mut inv = s.github_cache()?;
+        let r = inv
+            .repos
+            .iter_mut()
+            .find(|r| r.id == repo_id)
+            .context("仓库不在缓存中，请先同步 GitHub")?;
+        github_repos::set_archived(&r.name_with_owner, archived)?;
+        r.is_archived = archived;
+        let updated = r.clone();
+        s.save_github_cache(&inv)?;
+        Ok(updated)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_github_repo_visibility(
+    repo_id: String,
+    is_private: bool,
+) -> Reply<GithubRepoRecord> {
+    let _guard = WRITER.lock().await;
+    work(move |s| {
+        let mut inv = s.github_cache()?;
+        let r = inv
+            .repos
+            .iter_mut()
+            .find(|r| r.id == repo_id)
+            .context("仓库不在缓存中，请先同步 GitHub")?;
+        github_repos::set_visibility(&r.name_with_owner, is_private)?;
+        r.is_private = is_private;
+        let updated = r.clone();
+        s.save_github_cache(&inv)?;
+        Ok(updated)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn clone_github_repo(repo_id: String, category: Category) -> Reply<PathBuf> {
+    let _guard = WRITER.lock().await;
+    work(move |s| {
+        let inv = s.github_cache()?;
+        let r = inv
+            .repos
+            .iter()
+            .find(|r| r.id == repo_id)
+            .context("仓库不在缓存中，请先同步 GitHub")?;
+        github_repos::clone_repo(&s, &r.name_with_owner, category)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn inspect_github_sync_diff(
+    repo_id: String,
+    project_id: String,
+    fetch: Option<bool>,
+) -> Reply<GithubSyncDiff> {
+    work(move |s| {
+        github_repos::inspect_sync_diff(&s, &repo_id, &project_id, fetch.unwrap_or(false))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn push_github_repo(repo_id: String, project_id: String) -> Reply<PushResult> {
+    let _guard = WRITER.lock().await;
+    work(move |s| github_repos::push_github_repo(&s, &repo_id, &project_id)).await
+}
+
+#[tauri::command]
+pub async fn check_github_delete_scope() -> Reply<bool> {
+    tauri::async_runtime::spawn_blocking(github_repos::check_delete_repo_scope)
+        .await
+        .map_err(error)?
+        .map_err(error)
+}
+
+#[tauri::command]
+pub async fn delete_github_repo(repo_id: String, confirm_nwo: String) -> Reply<ActionLogEntry> {
+    let _guard = WRITER.lock().await;
+    work(move |s| github_repos::delete_repo(&s, &repo_id, &confirm_nwo)).await
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Reply<()> {
+    let parsed = reqwest::Url::parse(&url).map_err(|_| "无效的链接地址".to_owned())?;
+    if !matches!(parsed.scheme(), "https" | "http") {
+        return Err("仅允许打开 http:// 或 https:// 链接".into());
+    }
+    let status = Command::new("/usr/bin/open")
+        .arg(parsed.as_str())
+        .status()
+        .map_err(error)?;
+    if !status.success() {
+        return Err("打开浏览器失败".into());
     }
     Ok(())
 }

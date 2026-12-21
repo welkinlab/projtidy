@@ -6,7 +6,6 @@ import {
   List,
   Search,
   ListFilter,
-  ChevronDown,
   Plus,
   Minus,
   Star,
@@ -27,6 +26,7 @@ import {
 import { entries, origins, risks } from '../lib/format'
 import { cardZoom, sorting, type SortDir, type SortKey } from '../lib/library'
 import { useWorkspace } from '../lib/workspace'
+import { Select } from './Select'
 
 const sortNames: Record<SortKey, string> = {
   release: '可释放',
@@ -43,7 +43,7 @@ const dropdowns = {
   ide: { label: '关联 IDE', Icon: AppWindow },
   stack: { label: '技术栈', Icon: Layers },
   risk: { label: 'Git 与风险', Icon: GitBranch },
-  age: { label: '未修改时间', Icon: Clock3 },
+  age: { label: '最后修改', Icon: Clock3 },
   tag: { label: '自定义标签', Icon: Tag },
 }
 const ratings = [1, 2, 3, 4, 5]
@@ -78,13 +78,20 @@ type Props = {
   flipSortDir: () => void
   analyze: () => void
 }
-function ZoomControl({ zoom, setZoom }: Pick<Props, 'zoom' | 'setZoom'>) {
+export function ZoomControl({
+  zoom,
+  setZoom,
+}: {
+  zoom: number
+  setZoom: (n: number) => void
+}) {
   const { min, max, step } = cardZoom
   const progress = ((zoom - min) / (max - min)) * 100
   return (
-    <div className="zoom-control row">
+    <div className="zoom-control row" aria-label="卡片缩放">
       <button
         title="缩小卡片"
+        aria-label="缩小卡片"
         disabled={zoom <= min}
         onClick={() => setZoom(Math.max(min, zoom - step))}
       >
@@ -103,6 +110,7 @@ function ZoomControl({ zoom, setZoom }: Pick<Props, 'zoom' | 'setZoom'>) {
       />
       <button
         title="放大卡片"
+        aria-label="放大卡片"
         disabled={zoom >= max}
         onClick={() => setZoom(Math.min(max, zoom + step))}
       >
@@ -117,8 +125,6 @@ export function LibraryToolbar({
   count,
   list,
   setList,
-  zoom,
-  setZoom,
   query,
   search,
   searchRef,
@@ -131,7 +137,7 @@ export function LibraryToolbar({
   sortBy,
   flipSortDir,
   analyze,
-}: Props) {
+}: Omit<Props, 'zoom' | 'setZoom'>) {
   const { left, right, setLeft, setRight, tagCounts, projects, busy } = useWorkspace()
   const ideNames = [...new Set(projects.flatMap((p) => (p.ideLinks ?? []).map((l) => l.ide)))].sort()
   const options = {
@@ -140,10 +146,12 @@ export function LibraryToolbar({
     stack: [...new Set(projects.flatMap((p) => p.stacks))].sort().map((v) => [v, v]),
     risk: entries(risks).map(([key, [name]]) => [key, name]),
     age: [
-      ['30', '超过 30 天'],
-      ['90', '超过 90 天'],
-      ['180', '超过 180 天'],
-      ['365', '超过 1 年'],
+      ['within_1m', '近 1 个月内'],
+      ['gt_1m', '超过 1 个月'],
+      ['gt_6m', '超过半年'],
+      ['gt_1y', '超过 1 年'],
+      ['gt_2y', '超过 2 年'],
+      ['gt_3y', '3 年及以上'],
     ],
     rating: ratings.map((n) => [String(n), '≥ ' + n + ' 星']),
     tag: tagCounts.map((t) => [t.tag, '#' + t.tag]),
@@ -155,7 +163,7 @@ export function LibraryToolbar({
   }
   return (
     <>
-      <header className="library-tools row" data-tauri-drag-region>
+      <header className="library-tools row">
         <button className="icon" aria-label="切换左栏" title="切换左栏" onClick={() => setLeft(!left)}>
           <PanelLeft />
         </button>
@@ -165,16 +173,6 @@ export function LibraryToolbar({
           </h2>
           <small>{count}</small>
         </div>
-        <div className="segments">
-          <button title="卡片网格" aria-pressed={!list} onClick={() => setList(false)}>
-            <LayoutGrid />
-          </button>
-          <button title="紧凑列表" aria-pressed={list} onClick={() => setList(true)}>
-            <List />
-          </button>
-        </div>
-        {!list && <ZoomControl zoom={zoom} setZoom={setZoom} />}
-        <span className="tool-divider" aria-hidden="true" />
         <div className="search">
           <Search />
           <input
@@ -199,6 +197,15 @@ export function LibraryToolbar({
             <kbd>⌘F</kbd>
           )}
         </div>
+        <span className="tool-divider" aria-hidden="true" />
+        <div className="segments view-switch" role="group" aria-label="切换视图">
+          <button title="卡片网格" aria-label="卡片网格" aria-pressed={!list} onClick={() => setList(false)}>
+            <LayoutGrid />
+          </button>
+          <button title="紧凑列表" aria-label="紧凑列表" aria-pressed={list} onClick={() => setList(true)}>
+            <List />
+          </button>
+        </div>
         <button
           className="icon"
           title="筛选"
@@ -210,24 +217,17 @@ export function LibraryToolbar({
           {!!active.length && <b>{active.length}</b>}
         </button>
         <div className="sort-group row">
-          <label
+          <Select
+            variant="ghost"
             className="sort-action"
+            value={sort}
+            displayLabel={sortNames[sort]}
+            ariaLabel="排序字段"
             title={'排序 · ' + sorting[sort] + (sortDir === 'asc' ? '（升序）' : '（降序）')}
-          >
-            <span>{sortNames[sort]}</span>
-            <ChevronDown className="chevron" />
-            <select
-              value={sort}
-              aria-label="排序字段"
-              onChange={(e) => sortBy(e.target.value as SortKey)}
-            >
-              {entries(sorting).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
+            align="end"
+            options={entries(sorting).map(([k, v]) => ({ value: k, label: v }))}
+            onChange={(v) => sortBy(v as SortKey)}
+          />
           <button
             className="icon sort-dir"
             aria-label={sortDir === 'asc' ? '当前升序，点击切换降序' : '当前降序，点击切换升序'}
@@ -237,6 +237,7 @@ export function LibraryToolbar({
             {sortDir === 'asc' ? <ArrowUpNarrowWide /> : <ArrowDownWideNarrow />}
           </button>
         </div>
+        <span className="tool-divider" aria-hidden="true" />
         <button
           className="icon"
           disabled={!count || !!busy}
@@ -258,25 +259,29 @@ export function LibraryToolbar({
       {expanded && (
         <div className="filter-strip">
           <div className="filter-options row wrap">
-            {entries(dropdowns).map(([key, { label, Icon }]) => (
-              <label key={key} className="filter-pill" data-active={!!filters[key]}>
-                <Icon />
-                {label}
-                <ChevronDown className="chevron" />
-                <select
-                  aria-label={label}
-                  value={filters[key]}
-                  onChange={(e) => change(key, e.target.value)}
-                >
-                  <option value="">全部{label}</option>
-                  {options[key].map(([v, title]) => (
-                    <option key={v} value={v}>
-                      {title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
+            {entries(dropdowns).map(([key, { label, Icon }]) => {
+              const current = filters[key]
+              const currentLabel = current
+                ? options[key].find(([v]) => v === current)?.[1] || current
+                : label
+              return (
+                <Select
+                  key={key}
+                  variant="pill"
+                  prefix={<Icon />}
+                  active={!!current}
+                  ariaLabel={label}
+                  title={current ? `${label}：${currentLabel}` : label}
+                  value={current}
+                  displayLabel={currentLabel}
+                  options={[
+                    { value: '', label: '全部' + label },
+                    ...options[key].map(([v, title]) => ({ value: v, label: title })),
+                  ]}
+                  onChange={(v) => change(key, v)}
+                />
+              )
+            })}
             <div
               role="group"
               aria-label="星级评分"

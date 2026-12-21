@@ -7,18 +7,20 @@ import {
   Download,
   Sparkles,
   Tag,
+  Trash2,
   X,
   FolderInput,
   Info,
 } from 'lucide-react'
-import { useWorkspace } from '../lib/workspace'
-import { bytes, plan, sum } from '../lib/format'
+import { PANEL_LIMITS, useWorkspace } from '../lib/workspace'
+import { bytes, colors, plan, sum } from '../lib/format'
 import {
   cardZoom,
   compare,
   defaultSortDir,
   folders,
   inFolder,
+  matchesAgeFilter,
   mime,
   sorting,
   titleOf,
@@ -26,21 +28,23 @@ import {
   type SortKey,
 } from '../lib/library'
 import type { Category, ProjectRecord, RiskFlag } from '../types'
-import { Dialog, Empty } from './Common'
-import { LibraryToolbar, emptyFilters } from './LibraryToolbar'
-import { ProjectInspector, Summary } from './ProjectInspector'
+import { AiFootStatus, Dialog, Empty, ResizeHandle } from './Common'
+import { LibraryToolbar, ZoomControl, emptyFilters } from './LibraryToolbar'
+import { MultiInspector, ProjectInspector, Summary } from './ProjectInspector'
 import { ProjectTile } from './ProjectTile'
 import { QuickLookModal } from './QuickLookModal'
 import { ContextMenu } from './ContextMenu'
 import { comparisonGroups, DuplicateGroups } from './DuplicatesRisksView'
 import { OverviewView } from './OverviewView'
+import { Select } from './Select'
 
 function BatchBar({ chosen, clear }: { chosen: ProjectRecord[]; clear: () => void }) {
-  const { busy, edit, enqueue, analyze, exportBriefs } = useWorkspace()
+  const { busy, edit, enqueue, cleanNow, analyze, exportBriefs } = useWorkspace()
   const [adding, setAdding] = useState(false)
   const [tag, setTag] = useState('')
   const [error, setError] = useState('')
   const ids = chosen.map((p) => p.id)
+  const cleanable = chosen.filter((p) => p.artifactBytes > 0)
   return (
     <>
       <div className="batch-bar row small">
@@ -49,32 +53,29 @@ function BatchBar({ chosen, clear }: { chosen: ProjectRecord[]; clear: () => voi
           <Sparkles />
           <span>分析</span>
         </button>
-        <label title="批量改分类">
-          <FolderInput />
-          <span>分类</span>
-          <select
-            aria-label="批量改分类"
-            value=""
-            onChange={(e) => {
-              const category = e.target.value as Category
-              void edit(
-                ids,
-                { category },
-                '已更新 ' + ids.length + ' 个项目的分类（未移动物理文件）',
-                true,
-              )
-            }}
-          >
-            <option value="" disabled>
-              批量改分类
-            </option>
-            {folders.map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Select
+          variant="ghost"
+          prefix={<FolderInput />}
+          displayLabel="分类"
+          ariaLabel="批量改分类"
+          title="批量改分类"
+          value=""
+          actionMode
+          options={folders.map(([key, label]) => ({
+            value: key,
+            label,
+            dotColor: colors[key],
+          }))}
+          onChange={(val) => {
+            const category = val as Category
+            void edit(
+              ids,
+              { category },
+              '已更新 ' + ids.length + ' 个项目的分类（未移动物理文件）',
+              true,
+            )
+          }}
+        />
         <button title="批量打标签" onClick={() => setAdding(true)}>
           <Tag />
           <span>标签</span>
@@ -83,16 +84,30 @@ function BatchBar({ chosen, clear }: { chosen: ProjectRecord[]; clear: () => voi
           <Download />
           <span>摘要</span>
         </button>
-        <button title="瘦身入队" onClick={() => enqueue(chosen.map((p) => plan(p, 'clean_artifacts')))}>
+        <button
+          disabled={!cleanable.length || !!busy}
+          title={cleanable.length ? '批量清理构建产物并移入废纸篓' : '已选项目没有可清理产物'}
+          onClick={() => cleanNow(cleanable.map((p) => ({ project: p })), false)}
+        >
           <BrushCleaning />
-          <span>瘦身入队</span>
+          <span>批量瘦身</span>
         </button>
         <button
-          title="归档入队"
-          onClick={() => enqueue(chosen.map((p) => plan(p, 'move_project', 'archive')))}
+          disabled={!!busy}
+          title="批量归档（打开确认窗口）"
+          onClick={() => enqueue(chosen.map((p) => plan(p, 'move_project', 'archive')), true)}
         >
           <Archive />
-          <span>归档入队</span>
+          <span>归档</span>
+        </button>
+        <button
+          className="batch-trash"
+          disabled={!!busy}
+          title={`将已选 ${chosen.length} 个项目移入废纸篓（打开确认窗口）`}
+          onClick={() => enqueue(chosen.map((p) => plan(p, 'trash_project')), true)}
+        >
+          <Trash2 />
+          <span>移废纸篓</span>
         </button>
         <button title="取消选择" onClick={clear}>
           <X />
@@ -138,7 +153,7 @@ function BatchBar({ chosen, clear }: { chosen: ProjectRecord[]; clear: () => voi
   )
 }
 export function ProjectsView() {
-  const { projects, target, right, setRight, analyze, edit, report, go } = useWorkspace()
+  const { projects, target, left, leftWidth, right, setRight, rightWidth, setRightWidth, analyze, edit, report, go } = useWorkspace()
   const title = titleOf(target)
   const [query, search] = useState('')
   const [list, setList] = useState(() => localStorage.getItem('projtidy-list') === 'true')
@@ -190,9 +205,7 @@ export function ProjectsView() {
         (!filters.stack || p.stacks.includes(filters.stack)) &&
         (!filters.risk || p.riskFlags.includes(filters.risk as RiskFlag)) &&
         (!filters.tag || p.meta.tags.includes(filters.tag)) &&
-        (!filters.age ||
-          (p.sourceLastModified > 0 &&
-            Date.now() - p.sourceLastModified > Number(filters.age) * 86400000)) &&
+        matchesAgeFilter(p.sourceLastModified, filters.age) &&
         p.meta.rating >= Number(filters.rating) &&
         (!filters.artifacts || p.artifactBytes > 0) &&
         (!phrase ||
@@ -273,6 +286,7 @@ export function ProjectsView() {
   useEffect(() => {
     function keys(e: KeyboardEvent) {
       if (e.isComposing || e.defaultPrevented || e.altKey) return
+      if (document.querySelector('.cselect-menu')) return
       const el = e.target as HTMLElement
       const typing = el.matches('input,textarea,select') || el.isContentEditable
       if (document.querySelector('dialog[open]')) {
@@ -297,6 +311,14 @@ export function ProjectsView() {
       }
       if (typing) {
         if (e.key === 'Escape') el.blur()
+        return
+      }
+      if (command && e.key.toLowerCase() === 'a') {
+        e.preventDefault()
+        if (rows.length) {
+          select(rows.map((p) => p.id))
+          anchor.current = rows[rows.length - 1].id
+        }
         return
       }
       if (command) return
@@ -364,6 +386,25 @@ export function ProjectsView() {
     )
   }
   function render(items: ProjectRecord[]) {
+    const itemIds = items.map((p) => p.id)
+    const pickedCount = itemIds.filter((id) => selected.includes(id)).length
+    const allPicked = itemIds.length > 0 && pickedCount === itemIds.length
+    const somePicked = pickedCount > 0 && !allPicked
+    function toggleAllItems() {
+      if (!itemIds.length) return
+      if (allPicked) {
+        const drop = new Set(itemIds)
+        select(selected.filter((id) => !drop.has(id)))
+        anchor.current = undefined
+      } else {
+        const next = [...selected]
+        for (const id of itemIds) {
+          if (!next.includes(id)) next.push(id)
+        }
+        select(next)
+        anchor.current = itemIds[itemIds.length - 1]
+      }
+    }
     return (
       <div
         role="listbox"
@@ -373,7 +414,20 @@ export function ProjectsView() {
       >
         {list && (
           <div className="asset-line column-head">
-            <span />
+            <input
+              type="checkbox"
+              aria-label={allPicked ? '取消全选' : '全选当前列表'}
+              title={allPicked ? '取消全选' : '全选当前列表 (⌘A)'}
+              checked={allPicked}
+              ref={(el) => {
+                if (el) el.indeterminate = somePicked
+              }}
+              onChange={() => toggleAllItems()}
+              onClick={(e) => {
+                e.stopPropagation()
+                e.currentTarget.blur()
+              }}
+            />
             {colSort('项目名 / 用途', 'name')}
             {colSort('分类 / 标签', 'category')}
             {colSort('技术栈', 'stack')}
@@ -416,8 +470,6 @@ export function ProjectsView() {
             count: rows.length,
             list,
             setList,
-            zoom,
-            setZoom,
             query,
             search,
             searchRef,
@@ -442,7 +494,12 @@ export function ProjectsView() {
               }
               ref={canvas}
               onClick={(e) => {
-                if (!(e.target as HTMLElement).closest('[data-project],button')) clear()
+                if (
+                  !(e.target as HTMLElement).closest(
+                    '[data-project],button,input,.column-head,.cselect-trigger,.cselect-menu',
+                  )
+                )
+                  clear()
               }}
             >
               {!rows.length ? (
@@ -469,14 +526,18 @@ export function ProjectsView() {
                   </>
                 )}
               </span>
-              {report.warnings.length ? (
-                <button className="link" onClick={() => go('overview')}>
-                  <Info />
-                  {report.warnings.length} 条扫描警告
-                </button>
-              ) : (
-                <span>右键快捷整理 · Space 预览 · 0–5 评分</span>
-              )}
+              <div className="row foot-right">
+                <AiFootStatus scope="local" />
+                {!list && <ZoomControl zoom={zoom} setZoom={setZoom} />}
+                {report.warnings.length ? (
+                  <button className="link" onClick={() => go('overview')}>
+                    <Info />
+                    {report.warnings.length} 条扫描警告
+                  </button>
+                ) : (
+                  list && <span className="foot-hint">右键快捷整理 · Space 预览 · 0–5 评分</span>
+                )}
+              </div>
             </div>
           </>
         )}
@@ -484,19 +545,44 @@ export function ProjectsView() {
         <div ref={dragBadge} className="drag-badge" />
       </section>
       {right && (
-        <aside className="attributes">
-          <div className="row spread" data-tauri-drag-region>
-            <h3 data-tauri-drag-region>{active ? '项目属性' : '文件夹信息'}</h3>
-            <button className="icon" title="收起检查器" onClick={() => setRight(false)}>
-              <X />
-            </button>
-          </div>
-          {active ? (
-            <ProjectInspector key={active.id} p={active} preview={() => setPeek(active.id)} />
-          ) : (
-            <Summary items={rows} title={title} />
-          )}
-        </aside>
+        <>
+          <ResizeHandle
+            side="right"
+            value={rightWidth}
+            min={PANEL_LIMITS.right.min}
+            max={Math.min(
+              PANEL_LIMITS.right.max,
+              Math.max(
+                PANEL_LIMITS.right.min,
+                window.innerWidth - (left ? leftWidth : 0) - PANEL_LIMITS.minCanvas,
+              ),
+            )}
+            def={PANEL_LIMITS.right.def}
+            onChange={setRightWidth}
+            label="调整右侧检查器宽度"
+          />
+          <aside className="attributes">
+            <div className="row spread" data-tauri-drag-region>
+              <h3 data-tauri-drag-region>
+                {chosen.length >= 2 ? `已选 ${chosen.length} 项` : active ? '项目属性' : '文件夹信息'}
+              </h3>
+              <button className="icon" title="收起检查器" onClick={() => setRight(false)}>
+                <X />
+              </button>
+            </div>
+            {chosen.length >= 2 ? (
+              <MultiInspector
+                items={chosen}
+                onRemove={(id) => select((prev) => prev.filter((x) => x !== id))}
+                onClear={clear}
+              />
+            ) : active ? (
+              <ProjectInspector key={active.id} p={active} preview={() => setPeek(active.id)} />
+            ) : (
+              <Summary items={rows} title={title} />
+            )}
+          </aside>
+        </>
       )}
       {menu &&
         (() => {

@@ -5,6 +5,7 @@ use crate::{
     store::{atomic, Store},
 };
 use anyhow::{bail, ensure, Context, Result};
+use rayon::prelude::*;
 use std::{
     collections::{BTreeMap, HashSet},
     ffi::CString,
@@ -29,33 +30,59 @@ fn clean_path(path: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+const TCC_DIRS: [&str; 7] = [
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "Pictures",
+    "Movies",
+    "Music",
+    "Library",
+];
+
+fn tcc_root(path: &Path, home: &Path, home_canon: &Path) -> Option<&'static str> {
+    let relative = path
+        .strip_prefix(home)
+        .or_else(|_| path.strip_prefix(home_canon))
+        .ok()?;
+    let first = relative.iter().next()?;
+    TCC_DIRS
+        .into_iter()
+        .find(|name| first.eq_ignore_ascii_case(name))
+}
+
 pub fn guard(store: &Store, c: &AppConfig, path: &Path) -> Result<()> {
+    guard_with_resolver(store, c, path, Path::canonicalize)
+}
+
+pub(crate) fn guard_with_resolver(
+    store: &Store,
+    c: &AppConfig,
+    path: &Path,
+    mut resolve: impl FnMut(&Path) -> io::Result<PathBuf>,
+) -> Result<()> {
     clean_path(path)?;
     ensure!(
-        path.is_dir() && path.canonicalize()? == path,
+        path.is_dir() && resolve(path)? == path,
         "项目目录不存在或路径已变化"
     );
+    let home_canon = resolve(&store.home).unwrap_or_else(|_| store.home.clone());
+    let target_tcc = tcc_root(path, &store.home, &home_canon);
     let mut protected = vec![
         PathBuf::from("/"),
         PathBuf::from("/Applications"),
         store.home.clone(),
         store.dir.clone(),
     ];
-    for name in [
-        "Desktop",
-        "Documents",
-        "Downloads",
+    for name in TCC_DIRS.into_iter().chain([
         "Applications",
-        "Library",
-        "Pictures",
-        "Movies",
-        "Music",
         "Public",
         "IdeaProjects",
         "WebstormProjects",
         "PycharmProjects",
         "GolandProjects",
-    ] {
+    ]) {
         protected.push(store.home.join(name));
     }
     for base in [store.home.join("CodeWorkspace"), c.target_dir.clone()] {
@@ -66,8 +93,21 @@ pub fn guard(store: &Store, c: &AppConfig, path: &Path) -> Result<()> {
     }
     protected.extend(c.scan_roots.iter().map(|r| r.path.clone()));
     for p in protected {
+        ensure!(!p.starts_with(path), "受保护目录或其上级目录");
+        if let Ok(rel) = p.strip_prefix(&store.home) {
+            // Map home aliases (e.g. /var -> /private/var) without probing children.
+            let mapped = home_canon.join(rel);
+            ensure!(!mapped.starts_with(path), "受保护目录或其上级目录");
+            if rel.as_os_str().is_empty() {
+                continue;
+            }
+        }
+        // Even a failed realpath can prompt for access to an unrelated TCC folder.
+        if tcc_root(&p, &store.home, &home_canon).is_some_and(|root| Some(root) != target_tcc) {
+            continue;
+        }
         ensure!(
-            !p.starts_with(path) && !p.canonicalize().is_ok_and(|x| x.starts_with(path)),
+            !resolve(&p).is_ok_and(|x| x.starts_with(path)),
             "受保护目录或其上级目录"
         );
     }
@@ -289,28 +329,40 @@ pub fn execute(store: &Store, actions: &[PlannedAction], dry_run: bool) -> Resul
     } else {
         ide_links::IdeIndex::default()
     };
-    let mut items: Vec<ActionPreviewItem> = vec![];
-    for a in actions {
-        let p = cache
-            .projects
-            .iter()
-            .find(|p| p.id == a.project_id)
-            .context("未知项目，请重新扫描")?;
-        let mut item = ActionPreviewItem {
-            project_id: p.id.clone(),
-            action: a.action,
-            source: p.path.clone(),
-            destination: None,
-            artifacts: vec![],
-            estimated_bytes: 0,
-            risks: p.risk_flags.clone(),
-            requires_confirmation: false,
-            conflict: None,
-            ide_links: vec![],
-        };
-        if let Err(e) = preflight(store, &c, p, a, &ide_index, &mut item) {
-            item.conflict = Some(e.to_string());
-        }
+    let resolved: Vec<(&PlannedAction, &ProjectRecord)> = actions
+        .iter()
+        .map(|a| {
+            let p = cache
+                .projects
+                .iter()
+                .find(|p| p.id == a.project_id)
+                .context("未知项目，请重新扫描")?;
+            Ok((a, p))
+        })
+        .collect::<Result<_>>()?;
+    let mut preflighted: Vec<ActionPreviewItem> = resolved
+        .par_iter()
+        .map(|(a, p)| {
+            let mut item = ActionPreviewItem {
+                project_id: p.id.clone(),
+                action: a.action,
+                source: p.path.clone(),
+                destination: None,
+                artifacts: vec![],
+                estimated_bytes: 0,
+                risks: p.risk_flags.clone(),
+                requires_confirmation: false,
+                conflict: None,
+                ide_links: vec![],
+            };
+            if let Err(e) = preflight(store, &c, p, a, &ide_index, &mut item) {
+                item.conflict = Some(e.to_string());
+            }
+            item
+        })
+        .collect();
+    let mut items: Vec<ActionPreviewItem> = Vec::with_capacity(preflighted.len());
+    for mut item in preflighted.drain(..) {
         for prev in &items {
             if item.source.starts_with(&prev.source)
                 || prev.source.starts_with(&item.source)
@@ -401,7 +453,12 @@ pub fn execute(store: &Store, actions: &[PlannedAction], dry_run: bool) -> Resul
                 c.ignored_paths.push(item.source.clone());
                 store.save(&c)
             }
-            Action::UndoMove | Action::CleanIdeRecord => bail!("不支持直接执行该动作"),
+            Action::UndoMove
+            | Action::CleanIdeRecord
+            | Action::GitPush
+            | Action::DeleteGithubRepo => {
+                bail!("不支持直接执行该动作")
+            }
         };
         if !record(store, log, result, &mut report.logs)? {
             break;

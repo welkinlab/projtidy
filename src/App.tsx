@@ -1,21 +1,24 @@
+import type { CSSProperties } from 'react'
 import { LoaderCircle, ShieldCheck, X, CheckCircle2, AlertCircle, FolderSearch } from 'lucide-react'
-import { useController, Workspace } from './lib/workspace'
+import { PANEL_LIMITS, useController, Workspace } from './lib/workspace'
 import { api } from './lib/api'
 import { time, views } from './lib/format'
 import { Sidebar } from './components/Sidebar'
 import { OverviewView } from './components/OverviewView'
 import { ProjectsView } from './components/ProjectsView'
+import { GitHubView } from './components/GitHubView'
 import { PanelLeft } from 'lucide-react'
 import { HistoryView } from './components/HistoryView'
 import { SettingsView } from './components/SettingsView'
 import { ActionQueueBar } from './components/ActionQueueBar'
 import { ConfirmModal } from './components/ConfirmModal'
-import { Dialog } from './components/Common'
+import { Dialog, ResizeHandle } from './components/Common'
 
 const pages = {
   overview: OverviewView,
   projects: ProjectsView,
   risks: ProjectsView,
+  github: GitHubView,
   history: HistoryView,
   settings: SettingsView,
 }
@@ -23,12 +26,40 @@ export default function App() {
   const app = useController()
   const { view, busy, config, report, prompt, ask, notice, notify, modal } = app
   const Page = pages[view]
+  const maxLeft = Math.min(
+    PANEL_LIMITS.left.max,
+    Math.max(
+      PANEL_LIMITS.left.min,
+      window.innerWidth - (app.right && ['projects', 'risks', 'github'].includes(view) ? app.rightWidth : 0) - PANEL_LIMITS.minCanvas,
+    ),
+  )
   return (
     <Workspace.Provider value={app}>
-      <div className={'shell ' + (!app.left ? 'no-left' : '')}>
-        {app.left && <Sidebar />}
+      <div
+        className={'shell ' + (!app.left ? 'no-left' : '')}
+        style={
+          {
+            '--left-width': app.leftWidth + 'px',
+            '--right-width': app.rightWidth + 'px',
+          } as CSSProperties
+        }
+      >
+        {app.left && (
+          <>
+            <Sidebar />
+            <ResizeHandle
+              side="left"
+              value={app.leftWidth}
+              min={PANEL_LIMITS.left.min}
+              max={maxLeft}
+              def={PANEL_LIMITS.left.def}
+              onChange={app.setLeftWidth}
+              label="调整左侧导航栏宽度"
+            />
+          </>
+        )}
         <main>
-          {!['projects', 'risks'].includes(view) && (
+          {!['projects', 'risks', 'github'].includes(view) && (
             <header className="top row" data-tauri-drag-region>
               <button className="icon" aria-label="切换左栏" onClick={() => app.setLeft(!app.left)}>
                 <PanelLeft />

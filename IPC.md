@@ -29,6 +29,21 @@
 | `export_index_md` | 无 | string，生成的 INDEX.md 路径 |
 | `detect_git_owners` | 无 | string[]，自动探测本机 Git 账号名（`github.user` / `gh`） |
 | `verify_github_forks` | 无 | ProjectRecord[]，通过本机已登录 `gh` 只读核验 GitHub Fork 并更新缓存 |
+| `get_github_inventory` | 无 | GithubInventory（读取 `github-cache.json` 并实时刷新 `localProjectIds`） |
+| `sync_github_repos` | 无 | GithubInventory（通过本机 `gh` 同步远端仓库并保留已有 meta/ai） |
+| `get_github_readme` | `{ nameWithOwner: string }` | string（远端 README 前 6000 字符，无 README 时为空串） |
+| `update_github_repo_meta` | `{ repoId: string, patch: MetaPatch }` | GithubRepoRecord |
+| `batch_update_github_repo_meta` | `{ repoIds: string[], patch: MetaPatch }` | GithubRepoRecord[] |
+| `analyze_github_repo` | `{ repoId: string }` | GithubRepoRecord |
+| `analyze_github_repos` | `{ repoIds: string[] }` | GithubRepoRecord[] |
+| `set_github_repo_archived` | `{ repoId: string, archived: boolean }` | GithubRepoRecord |
+| `set_github_repo_visibility` | `{ repoId: string, isPrivate: boolean }` | GithubRepoRecord |
+| `clone_github_repo` | `{ repoId: string, category: Category }` | string（克隆后的绝对路径，拒绝 `cleanup`、已存在目录与符号链接） |
+| `inspect_github_sync_diff` | `{ repoId: string, projectId: string, fetch?: boolean }` | GithubSyncDiff（只读对比本地与远端提交；`fetch: true` 时执行 `git fetch --prune --no-tags`） |
+| `push_github_repo` | `{ repoId: string, projectId: string }` | PushResult（安全推送已提交 commit，禁止强推与归档仓库，自动刷新本地/云端缓存并记录 `git_push` 日志） |
+| `check_github_delete_scope` | 无 | boolean（解析 `gh auth status` 检查是否具备 `delete_repo` scope） |
+| `delete_github_repo` | `{ repoId: string, confirmNwo: string }` | ActionLogEntry（精确匹配仓库名后调用 `gh repo delete --yes`，记录 `delete_github_repo` 日志，仅移除云端缓存不删本地） |
+| `open_external_url` | `{ url: string }` | null（仅允许 `http://` / `https://`） |
 | `detect_ides` | 无 | IdeInfo[] |
 | `reveal_in_finder` | `{ path: string }` | null |
 | `open_in_terminal` | `{ path: string }` | null |
@@ -39,7 +54,7 @@
 
 1. 首次 `get_config` 初始化本机预设。用 `get_inventory` 查看缓存。订阅 `listen<ScanProgressEvent>('scan-progress', ...)` 后调用 `scan_projects`，组件卸载时解除订阅。阶段依次为 `discover`、`measure`、`done`。遇到 `warnings[].kind === 'permission_denied'` 时可显示受限路径和隐私设置入口。扫描范围由启用的根目录和深度决定，默认排除 CodeWorkspace。若需重新盘点已归档项目，可显式添加分类目录作为扫描根。
 2. 切换通道时先保存配置，随后调用密钥命令，再次读取配置更新 `hasApiKey`。密钥跟随当前已保存的 provider，OpenAI 兼容服务还按 baseUrl 隔离。DeepSeek 固定使用 https://api.deepseek.com，Gemini 使用 Google v1beta，Ollama 固定使用本机 11434 端口。仅 openai_compatible 采用自定义 baseUrl，填到版本路径为止。切换时同步设置相应 model 与 models。测试连接会向模型发送虚拟项目，可能产生费用。批量分析按顺序逐个保存，发生错误后可读取缓存查看已成功部分。
-3. 用 dialog 选择一个新的 JSON 文件导出摘要，省略 projectIds 导出全部。导出是 `{ projectId, brief }[]`，不含绝对路径。README、描述与提交标题来自项目文本，交给外部服务前应允许用户审阅。导入使用下方 JSON 数组，projectId 必须匹配当前缓存，confidence 在 0 到 1 之间。
+3. 用 dialog 选择一个新的 JSON 文件导出摘要，省略 projectIds 导出全部。导出是 `{ projectId, brief }[]`，不附加项目绝对路径。每项最多 4800 字符，包含应用清单、相对源码路径、文档、最多 3 份入口源码节选和最近 10 条提交标题。会跳过疑似凭据行，交给外部服务前仍应审阅。导入使用下方 JSON 数组，projectId 必须匹配当前缓存，confidence 在 0 到 1 之间。
 4. 队列每个项目仅一项。清理或移动时把选中的 `artifacts[].path` 放入 artifactPaths，单纯移动传空数组。移动的 category 可取 active、lab、refs、archive，其他动作传 null。统一模式在 targetDir 内分类，原地模式在项目父目录内分类，archive 自动补当年年份。忽略项目写入 ignoredPaths，移除相应路径再扫描可恢复。
 5. `riskConfirmed` 初始为 false。调用 preview_actions 或传 dryRun 为 true，检查 conflict 并逐项展示 risks、source、destination 和 artifacts。凡 requiresConfirmation 为 true，须经用户明确勾选后才将该项的 riskConfirmed 设为 true。最终确认后传 dryRun 为 false。冲突或未确认风险会在整批开始前拒绝。运行期失败可导致部分完成，应检查 logs 的 status 和 error，再刷新缓存与日志。废纸篓操作的 freedBytes 是移入的逻辑字节数，实际空间取决于后续清空情况。只对 undoable 的移动调用 undo_move。移动后项目 ID 随路径变化。
 6. `export_index_md` 在 targetDir 下生成 INDEX.md，遇到非 ProjTidy 索引会拒绝覆盖。先导出再按需重新扫描，避免缓存被新扫描范围替换。
@@ -49,6 +64,7 @@
   {
     "projectId": "替换为导出的项目 ID",
     "summary": "用于验证图表交互的演示项目",
+    "features": ["按日期筛选销售数据", "切换折线图和柱状图"],
     "category": "lab",
     "recommendedAction": "keep",
     "reason": "仍在迭代",
@@ -56,6 +72,8 @@
   }
 ]
 ```
+
+本地与 GitHub 的 AiAssessment 共用可选字段 `features`。模型应提供 2–4 条有依据的核心功能，空模板或证据不足时返回空数组。旧缓存及旧导入缺省为 `[]`。模型及导入结果去除首尾空白、空项和重复项，每项最多 60 字符，最多保留 5 项。
 
 ## TypeScript 字段对照
 
@@ -65,7 +83,7 @@ type Mode = 'unified' | 'in_place'
 type Provider = 'deepseek' | 'openai_compatible' | 'gemini' | 'ollama'
 type Category = 'active' | 'lab' | 'refs' | 'archive' | 'cleanup'
 type Recommendation = 'keep' | 'clean_artifacts' | 'move' | 'trash'
-type Action = 'clean_artifacts' | 'move_project' | 'trash_project' | 'ignore' | 'undo_move' | 'clean_ide_record'
+type Action = 'clean_artifacts' | 'move_project' | 'trash_project' | 'ignore' | 'undo_move' | 'clean_ide_record' | 'git_push' | 'delete_github_repo'
 type IdeKind = 'orca' | 'jetbrains' | 'vscode_family'
 type RiskFlag = 'unpushed_commits' | 'no_upstream' | 'dirty_working_tree' | 'no_git_repo' | 'has_sensitive_files' | 'has_local_database' | 'nested_git_repo' | 'git_error' | 'has_stash' | 'incomplete_scan' | 'has_active_ide_session'
 type Status = 'success' | 'failed'
@@ -116,6 +134,7 @@ interface GitHealth {
 
 interface AiAssessment {
   summary: string
+  features?: string[]
   category: Category
   recommendedAction: Recommendation
   reason: string
@@ -248,6 +267,81 @@ interface IdeInfo {
   path: string
 }
 
+interface GithubRepoRecord {
+  id: string
+  name: string
+  nameWithOwner: string
+  description: string
+  url: string
+  sshUrl: string
+  homepageUrl: string | null
+  isPrivate: boolean
+  isFork: boolean
+  isArchived: boolean
+  isTemplate: boolean
+  parentNwo: string | null
+  primaryLanguage: string | null
+  topics: string[]
+  defaultBranch: string | null
+  diskUsageBytes: number
+  stargazerCount: number
+  forkCount: number
+  createdAt: number
+  updatedAt: number
+  pushedAt: number
+  localProjectIds: string[]
+  meta: ProjectMeta
+  ai: AiAssessment | null
+}
+
+interface GithubInventory {
+  login: string
+  repos: GithubRepoRecord[]
+  syncedAt: number
+}
+
+type SyncStatus = 'synced' | 'ahead' | 'behind' | 'diverged' | 'dirty_only' | 'no_upstream' | 'remote_newer' | 'detached_head' | 'error'
+
+interface CommitBrief {
+  hash: string
+  timestamp: number
+  subject: string
+}
+
+interface GithubSyncDiff {
+  repoId: string
+  projectId: string
+  projectName: string
+  projectPath: string
+  status: SyncStatus
+  summary: string
+  branch: string | null
+  defaultBranch: string | null
+  upstream: string | null
+  aheadCount: number
+  behindCount: number
+  dirtyCount: number
+  untrackedCount: number
+  stashCount: number
+  aheadCommits: CommitBrief[]
+  behindCommits: CommitBrief[]
+  changedFiles: string[]
+  localLastCommitAt: number | null
+  remotePushedAt: number
+  fetched: boolean
+  canPush: boolean
+  pushBlockedReason: string | null
+  isArchived: boolean
+}
+
+interface PushResult {
+  diff: GithubSyncDiff
+  project: ProjectRecord
+  repo: GithubRepoRecord
+  output: string
+  log: ActionLogEntry
+}
+
 interface AppConfig {
   scanRoots: ScanRoot[]
   targetDir: string
@@ -263,7 +357,7 @@ type ConfigView = AppConfig & { ai: AiConfig & { hasApiKey: boolean } }
 
 ## 桌面集成
 
-- 共 28 条命令。应用标识符为 `com.projtidy.desktop`。
+- 共 43 条命令。应用标识符为 `com.projtidy.desktop`。
 - API Key 以明文独立存放在 `~/Library/Application Support/com.projtidy.desktop/secrets.json`，权限为 `0600`，仅当前用户可读写。同一用户运行的其他程序也可能读到该文件，请勿分享。密钥不会写入 `config.json`、扫描缓存或操作日志。升级后需重新保存密钥，应用不会读取或删除旧存储中的记录。
 - 文件使用 JSON 字符串映射，键为 `deepseek`、`gemini` 或 `openai_compatible:<去除末尾斜杠的 baseUrl>`。写入采用原子替换，清除最后一项会删除文件。Ollama 无需密钥，拒绝保存和清除。
 - `get_config` 和 `save_config` 只通过 `ai.hasApiKey` 返回当前服务是否已配置密钥。文件或条目不存在时返回 `false`。符号链接、非普通文件或损坏的 JSON 会导致读写报错，不会回显密钥。
@@ -288,6 +382,13 @@ type ConfigView = AppConfig & { ai: AiConfig & { hasApiKey: boolean } }
 - `Action::CleanIdeRecord`（`clean_ide_record`）记录废纸篓删除后的 IDE 记录清理结果（含跳过原因，绝不回滚或中断物理文件移入废纸篓）。
 - `RiskFlag::HasActiveIdeSession`（`has_active_ide_session`）：当项目在 Orca 中存在活跃 Agent 时标记，并在预演弹窗强制 `requiresConfirmation = true`。
 - 删除预演（`preview_actions`）会刷新 `ActionPreviewItem.ideLinks`。实际执行仅在 `action === 'trash_project'` 成功且用户勾选 `cleanIdeLinks === true` 时触发清理：Orca 调用官方 `orca repo hide`；JetBrains 与 VS Code 系列先二次复检实时进程，仅在未运行时创建 `.projtidy.bak` 备份后原子更新 XML 或在事务中更新 SQLite。
+
+## Phase 10 · GitHub 云端仓库资产库
+
+- 独立缓存 `~/Library/Application Support/com.projtidy.desktop/github-cache.json`，与本地磁盘统计、风险扫描、移动/废纸篓队列完全隔离。
+- 复用本机已登录 `gh` CLI，不要求单独配置 GitHub Token；重新同步按 `id` 或忽略大小写的 `nameWithOwner` 保留已有 `meta`（tags/note/rating）与 `ai` 评估。
+- `get_github_inventory` 读取缓存时实时刷新 `localProjectIds`，兼容精确匹配与 `myGitOwners` + `login` 的改名匹配（例如旧名 `demo-old/app` 匹配 `demo-new/app`）。
+- 提供云端仓库资产管理（同步、README 预览、AI 分析、浏览器打开、Clone、Archive/Unarchive、Private ↔ Public 切换、版本差异对比与安全快进推送 `git_push`），以及仅限单仓库强确认的远端删除（需 `delete_repo` scope 与手动精确输入 `owner/repo`，仅移除云端缓存，绝不删除本地硬盘代码）。
 
 ## Phase 3 验收与本机打包
 

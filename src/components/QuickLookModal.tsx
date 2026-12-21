@@ -18,7 +18,7 @@ function inlineCode(text: string): ReactNode[] {
   )
 }
 
-function MarkdownPreview({ text }: { text: string }) {
+export function MarkdownPreview({ text }: { text: string }) {
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   const blocks: ReactNode[] = []
   let i = 0
@@ -137,6 +137,7 @@ export function QuickLookModal({
     if (!step) return
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement
+      if (document.querySelector('.cselect-menu')) return
       if (el.matches('input,textarea,select') || el.isContentEditable) return
       if (e.key === 'ArrowLeft') {
         e.preventDefault()

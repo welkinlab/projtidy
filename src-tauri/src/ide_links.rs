@@ -121,6 +121,10 @@ fn run_cmd_timeout(cmd: &mut Command, timeout: Duration) -> Option<String> {
 }
 
 fn find_orca_bin() -> Option<PathBuf> {
+    // Tests use temporary homes. The live Orca CLI would still list the user's repos.
+    if cfg!(test) {
+        return None;
+    }
     let app_bin = Path::new("/Applications/Orca.app/Contents/Resources/bin/orca");
     if app_bin.is_file() {
         return Some(app_bin.to_path_buf());
@@ -379,14 +383,15 @@ pub fn collect_jetbrains_from(
         return map;
     };
     for entry in entries.flatten() {
-        let dir = entry.path();
-        if !dir.is_dir() {
-            continue;
-        }
         let dir_name = entry.file_name().to_string_lossy().into_owned();
         let Some((display_name, exec_key, bundle_prefix)) = format_jetbrains_name(&dir_name) else {
             continue;
         };
+        // Avoid following unrelated symlinks when listing IDE settings.
+        let dir = entry.path();
+        if !dir.is_dir() {
+            continue;
+        }
         let running = is_running(exec_key, bundle_prefix);
         for xml_name in ["recentProjects.xml", "recentSolutions.xml"] {
             let xml_path = dir.join("options").join(xml_name);
