@@ -294,6 +294,9 @@ pub async fn export_ai_briefs(path: PathBuf, project_ids: Option<Vec<String>>) -
     work(move |s| {
         ensure!(
             path.is_absolute()
+                && !path
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
                 && path.extension().is_some_and(|s| s == "json")
                 && !path.try_exists()?,
             "请选择新的 .json 文件"

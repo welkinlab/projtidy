@@ -2,7 +2,7 @@
 
 # ProjTidy
 
-**专为 macOS 开发者打造的 Eagle 式代码项目资产管家：多目录盘点、构建产物安全瘦身、AI 业务用途解析与 GitHub 云端协同工作台。**
+**专为 macOS 开发者打造的原生三栏代码项目资产管家：多目录盘点、构建产物安全瘦身、AI 业务用途解析与 GitHub 云端协同工作台。**
 
 [![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%2F%20Intel-111827?logo=apple&logoColor=white)](https://github.com/welkinlab/projtidy)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)](https://v2.tauri.app/)
@@ -18,7 +18,7 @@
 
 开发者的 Mac 电脑里往往散落着几十甚至上百个代码目录：`~/Projects`、`~/Downloads`、JetBrains / Cursor / Orca 工作区、各种 AI 实验 Demo 和顺手 Clone 的开源仓库——一边默默吃掉 **50～150 GB** 的 `node_modules` / Rust `target` / `.venv` / `.next` 磁盘空间，一边让你对着一堆目录名发呆：**「这个项目半年前到底是干嘛的？还能不能删？」**
 
-**ProjTidy** 借鉴了 [Eagle](https://eagle.cool/) 的三栏视觉资产库交互，底层基于 **Tauri v2 + Rust** 构建（安装包仅 ~18 MB），让你像管理设计素材一样优雅地盘点、理解、瘦身和归档本地与 GitHub 云端的所有代码项目。
+**ProjTidy** 采用高密度的原生三栏视觉资产库交互，底层基于 **Tauri v2 + Rust** 构建（安装包仅 ~18 MB），让你像管理数字资产一样优雅地盘点、理解、瘦身和归档本地与 GitHub 云端的所有代码项目。
 
 <p align="center">
   <img src="./docs/screenshots/workbench-dark.png" alt="ProjTidy macOS 深色工作台" width="100%" />
@@ -28,7 +28,7 @@
 
 ## 核心特性
 
-### 1. Eagle 式三栏代码资产库（卡片 + 可排序列表）
+### 1. 原生三栏代码资产库（卡片 + 可排序列表）
 - **零侵入式管理**：所有标签、星级、备注、分类与扫描缓存均保存在独立应用目录（`~/Library/Application Support/com.projtidy.desktop/`），**绝不向你的项目文件夹写入任何文件**，不破坏项目修改时间与 `git status`。
 - **多维极速筛选**：按 **分类文件夹**（正式活跃 / 实验验证 / 参考学习 / 长期归档 / 建议清理）、**仓库归属**（我的项目 / 我的 Fork / 他人仓库）、**最后修改时间**（1 个月内～3 年以上）、**文件大小**（1 GB+～10 MB 以下）、**风险预警** 与 **自定义标签** 随时切片浏览。
 - **高效交互细节**：可拖拽左右分栏宽度、卡片缩放滑块、多选批量检查器、拖拽改分类、`Space` 键 Quick Look 预览 `README.md`、深浅色与跟随系统主题。
@@ -73,7 +73,17 @@
 
 ---
 
-## 本地从源码构建（macOS）
+## 下载与安装（macOS）
+
+### 方式一：直接下载安装包（推荐）
+1. 前往 [GitHub Releases](https://github.com/welkinlab/projtidy/releases/latest) 下载最新的 **`ProjTidy_0.1.0_aarch64.dmg`**（Apple Silicon）。
+2. 双击打开 `.dmg`，将 **ProjTidy.app** 拖入 **应用程序（Applications）** 文件夹。
+3. 由于当前开源版本暂未经过 Apple 开发者公证，如首次打开提示「已损坏」或「无法验证开发者」，在终端执行一次以下命令解除隔离属性即可：
+   ```bash
+   xattr -cr /Applications/ProjTidy.app
+   ```
+
+### 方式二：本地从源码构建（macOS）
 
 ### 环境要求
 - macOS（Apple Silicon 或 Intel）

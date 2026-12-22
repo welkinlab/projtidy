@@ -299,7 +299,15 @@ async fn response(req: reqwest::RequestBuilder, key: Option<&str>) -> Result<Val
         }
         bail!("{}", format_http_error(status.as_u16(), &body));
     }
-    let body = result.bytes().await.map_err(connection_error)?;
+    const MAX_JSON_BYTES: usize = 2 * 1024 * 1024;
+    let mut body = Vec::new();
+    while let Some(chunk) = result.chunk().await.map_err(connection_error)? {
+        ensure!(
+            body.len().saturating_add(chunk.len()) <= MAX_JSON_BYTES,
+            "模型服务返回内容过大（超过 2 MB）"
+        );
+        body.extend_from_slice(&chunk);
+    }
     serde_json::from_slice(&body).context("模型服务返回了非 JSON 响应")
 }
 pub async fn ollama() -> Result<Vec<String>> {

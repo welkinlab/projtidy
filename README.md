@@ -2,7 +2,7 @@
 
 # ProjTidy
 
-**An Eagle-inspired macOS desktop workbench for organizing local code projects, reclaiming gigabytes of build artifacts, understanding forgotten repos with AI, and syncing with GitHub.**
+**A native 3-pane macOS desktop workbench for organizing local code projects, reclaiming gigabytes of build artifacts, understanding forgotten repos with AI, and syncing with GitHub.**
 
 [![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%2F%20Intel-111827?logo=apple&logoColor=white)](https://github.com/welkinlab/projtidy)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)](https://v2.tauri.app/)
@@ -18,7 +18,7 @@
 
 Every developer's Mac eventually turns into a graveyard of `~/Projects`, `~/Downloads`, IDE folders, half-finished AI experiments, and forgotten clones — silently hoarding **50–150 GB** of `node_modules`, Rust `target/`, `.venv`, and `.next` caches while leaving you wondering *"what on earth did I build in this folder 8 months ago?"*
 
-**ProjTidy** treats your local code repositories like a visual asset library (inspired by [Eagle](https://eagle.cool/)), powered by a fast, safe **Rust + Tauri v2** core (~18 MB native app).
+**ProjTidy** turns your local code repositories into a crisp visual asset library, powered by a fast, safe **Rust + Tauri v2** core (~18 MB native app).
 
 <p align="center">
   <img src="./docs/screenshots/workbench-dark.png" alt="ProjTidy macOS Dark Workbench" width="100%" />
@@ -84,7 +84,17 @@ Every developer's Mac eventually turns into a graveyard of `~/Projects`, `~/Down
 
 ---
 
-## Build from Source (macOS)
+## Download & Install (macOS)
+
+### Option 1: Prebuilt Installer (Recommended)
+1. Download the latest **`ProjTidy_0.1.0_aarch64.dmg`** from [GitHub Releases](https://github.com/welkinlab/projtidy/releases/latest).
+2. Open the `.dmg` and drag **ProjTidy.app** into **Applications**.
+3. Because this open-source release is currently ad-hoc signed (not Apple-notarized yet), if macOS reports that the app cannot be opened or is damaged, clear the quarantine attribute once:
+   ```bash
+   xattr -cr /Applications/ProjTidy.app
+   ```
+
+### Option 2: Build from Source (macOS)
 
 ### Prerequisites
 - macOS (Apple Silicon or Intel)

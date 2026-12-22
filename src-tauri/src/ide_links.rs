@@ -54,9 +54,10 @@ struct ProcessSnapshot {
 impl ProcessSnapshot {
     fn capture() -> Self {
         let mut snap = Self::default();
-        if let Some(out) =
-            run_cmd_timeout(Command::new("ps").args(["-ax", "-o", "comm="]), CLI_TIMEOUT)
-        {
+        if let Some(out) = run_cmd_timeout(
+            Command::new("/bin/ps").args(["-ax", "-o", "comm="]),
+            CLI_TIMEOUT,
+        ) {
             for line in out.lines() {
                 let name = line
                     .trim()
@@ -69,9 +70,10 @@ impl ProcessSnapshot {
                 }
             }
         }
-        if let Some(out) =
-            run_cmd_timeout(Command::new("ps").args(["-ax", "-o", "args="]), CLI_TIMEOUT)
-        {
+        if let Some(out) = run_cmd_timeout(
+            Command::new("/bin/ps").args(["-ax", "-o", "args="]),
+            CLI_TIMEOUT,
+        ) {
             snap.args_lower = out
                 .lines()
                 .map(|l| l.trim().to_ascii_lowercase())

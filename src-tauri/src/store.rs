@@ -270,8 +270,10 @@ impl Store {
         }
 
         fs::create_dir_all(&self.dir)?;
+        let _ = fs::set_permissions(&self.dir, Permissions::from_mode(0o700));
         let mut tmp = NamedTempFile::new_in(&self.dir)?;
-        fs::set_permissions(tmp.path(), Permissions::from_mode(0o600))?;
+        tmp.as_file()
+            .set_permissions(Permissions::from_mode(0o600))?;
         serde_json::to_writer(&mut tmp, &secrets)?;
         tmp.as_file().sync_all()?;
         tmp.persist(path)?;
