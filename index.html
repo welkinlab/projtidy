@@ -1,703 +1,342 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ProjTidy — AI 项目的本地大本营｜找得到、看得懂、接得上</title>
-  <meta name="description" content="面向 Vibe Coding 时代的 AI 项目本地大本营：不挪原文件一键收齐散落项目，离线 AI 大白话讲清功能与进度，标星一键续改，过时项目安全归档进系统回收站。" />
+  <meta name="description" content="面向 Vibe Coding 时代的 AI 项目本地大本营：不挪原文件一键收拢散落工程，离线 AI 大白话讲清功能进度，标星即开续改；决定放下再体面归档进回收站。" />
   <meta property="og:title" content="ProjTidy — Local Basecamp for AI Projects" />
-  <meta property="og:description" content="Stop feeling like a stranger to the apps you built with AI. Gather scattered folders without moving files, decode them with local AI, star to resume, or archive cleanly to Trash." />
+  <meta property="og:description" content="Stop feeling like a stranger to your AI apps. Gather scattered AI projects without moving files, read plain-language summaries offline, star to resume, or archive cleanly to Trash." />
   <meta property="og:image" content="https://welkinlab.github.io/projtidy/assets/screenshots/workbench-light.png" />
   <meta property="og:url" content="https://welkinlab.github.io/projtidy/" />
+  <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:creator" content="@yucheng_ai" />
+  <link rel="canonical" href="https://welkinlab.github.io/projtidy/" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=3" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=3" />
-  <script src="./script.js?v=3" defer></script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=10" />
+  <script src="./script.js?v=10" defer></script>
 </head>
 <body id="top">
-  <div class="ambient-backdrop" aria-hidden="true">
-    <div class="ambient-spotlight"></div>
-    <div class="ambient-dots"></div>
-  </div>
-
-  <!-- Module 1: Sticky Floating Glass Header -->
-  <header id="site-header" class="site-header">
-    <div class="header-bar">
-      <a class="brand-link" href="#top">
-        <img class="brand-icon" src="./assets/projtidy-icon.png?v=2" alt="ProjTidy" width="28" height="28" />
+  <!-- 1. Flush Minimal Header -->
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#top" aria-label="ProjTidy">
+        <img class="brand-icon" src="./assets/projtidy-icon.png?v=3" width="26" height="26" alt="ProjTidy" />
         <span class="brand-name">ProjTidy</span>
-        <span class="brand-ver">v0.1.0</span>
       </a>
 
-      <nav class="header-nav" aria-label="Primary">
-        <a class="nav-anchor" href="#features" data-zh="核心能力" data-en="Features">核心能力</a>
-        <a class="nav-anchor" href="#security" data-zh="安全红线" data-en="Security">安全红线</a>
-        <a class="nav-anchor" href="#install" data-zh="安装上手" data-en="Install">安装上手</a>
-        <a class="nav-anchor" href="#faq" data-zh="常见问题" data-en="FAQ">常见问题</a>
-      </nav>
+      <div class="header-right">
+        <nav class="site-nav" aria-label="Primary">
+          <a href="#film" data-zh="短片" data-en="Film">短片</a>
+          <a href="#features" data-zh="能力" data-en="Capabilities">能力</a>
+          <a href="#security" data-zh="安全" data-en="Safety">安全</a>
+          <a href="#install" data-zh="安装" data-en="Install">安装</a>
+          <a href="#faq" data-zh="FAQ" data-en="FAQ">FAQ</a>
+        </nav>
 
-      <div class="header-actions">
-        <button id="lang-toggle" class="pill-ctrl-btn" type="button" aria-label="Switch to English">EN</button>
-        <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换到深色模式">
-          <svg id="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none" aria-hidden="true">
-            <circle cx="12" cy="12" r="4" />
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-          </svg>
-          <svg id="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z" />
-          </svg>
-        </button>
-        <a class="icon-btn github-header-link" href="https://github.com/welkinlab/projtidy" target="_blank" rel="noopener noreferrer" aria-label="ProjTidy GitHub">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z" />
-          </svg>
-        </a>
-        <a class="header-dl-btn" href="https://github.com/welkinlab/projtidy/releases/download/v0.1.0/ProjTidy_0.1.0_aarch64.dmg">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3v12" />
-            <path d="m7 10 5 5 5-5" />
-            <path d="M5 21h14" />
-          </svg>
-          <span data-zh="下载 macOS 版" data-en="Download">下载 macOS 版</span>
-        </a>
+        <div class="header-actions">
+          <button id="lang-toggle" class="lang-btn" type="button" aria-label="Switch language">EN</button>
+          <a class="btn-header" href="#install" data-zh="下载 v0.1.0" data-en="Download v0.1.0">下载 v0.1.0</a>
+        </div>
       </div>
     </div>
   </header>
 
   <main>
-    <!-- Module 2: Cinematic Hero + Dual-Tab Interactive Showcase Stage -->
+    <!-- 2. Section 1: Hero + Full-Width Frameless 5K Workbench -->
     <section class="hero-section">
-      <div class="container">
-        <div class="hero-copy">
-          <a class="release-badge" href="https://github.com/welkinlab/projtidy/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">
-            <span class="pulse-dot" aria-hidden="true"></span>
-            <span data-zh="v0.1.0 开源发布 · MIT · macOS 现已可用（跨平台演进中）" data-en="v0.1.0 Open Source · MIT · macOS Live (Cross-Platform Roadmap)">v0.1.0 开源发布 · MIT · macOS 现已可用（跨平台演进中）</span>
-          </a>
+      <div class="hero-intro">
+        <p class="hero-eyebrow" data-zh="OPEN SOURCE · MIT · v0.1.0" data-en="OPEN SOURCE · MIT · v0.1.0">OPEN SOURCE · MIT · v0.1.0</p>
+        <h1 class="hero-title">
+          <span class="hero-title-main" data-zh="别再跟自己用 AI 造的软件装不熟。" data-en="Stop feeling like a stranger to your AI apps.">别再跟自己用 AI 造的软件装不熟。</span>
+          <span class="hero-title-sub" data-zh="找得到，看得懂，接得上。" data-en="Find. Understand. Resume.">找得到，看得懂，接得上。</span>
+        </h1>
+        <p class="hero-lead" data-zh="面向 Vibe Coding 时代的 AI 项目本地大本营：不挪原文件一键收拢散落工程，离线 AI 大白话讲清功能进度，标星即开续改；决定放下再体面归档进回收站。" data-en="A local basecamp for the Vibe Coding era: gather scattered AI projects without moving files, read plain-language summaries offline, star to resume, or archive cleanly to Trash.">面向 Vibe Coding 时代的 AI 项目本地大本营：不挪原文件一键收拢散落工程，离线 AI 大白话讲清功能进度，标星即开续改；决定放下再体面归档进回收站。</p>
 
-          <h1 class="hero-title">
-            <span data-zh="别再跟自己用 AI 造的软件装不熟。" data-en="Stop feeling like a stranger to your AI apps.">别再跟自己用 AI 造的软件装不熟。</span>
-            <br />
-            <span class="headline-accent" data-zh="找得到，看得懂，接得上。" data-en="Find. Understand. Resume.">找得到，看得懂，接得上。</span>
-          </h1>
-
-          <p class="hero-subtitle"
-             data-zh="用 AI 做软件比点外卖还快，放俩月电脑里躺着二十几个陌生文件夹。ProjTidy 是你的 AI 项目本地大本营：不挪原文件一键收拢，离线 AI 大白话讲清功能进度，想继续的标星即开，决意放下的再体面瘦身进回收站。"
-             data-en="AI lets you build software in ten minutes — until two months later your disk is full of mystery folders. ProjTidy is your local basecamp: gather scattered projects without moving files, read plain-language AI summaries offline, star to resume, or archive cleanly to Trash.">
-            用 AI 做软件比点外卖还快，放俩月电脑里躺着二十几个陌生文件夹。ProjTidy 是你的 AI 项目本地大本营：不挪原文件一键收拢，离线 AI 大白话讲清功能进度，想继续的标星即开，决意放下的再体面瘦身进回收站。
-          </p>
-
-          <div class="hero-cta-row">
-            <a class="btn btn-primary" href="https://github.com/welkinlab/projtidy/releases/download/v0.1.0/ProjTidy_0.1.0_aarch64.dmg">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.08-.52 2.72-1.3" />
-              </svg>
-              <span data-zh="下载 macOS 安装包（v0.1.0 · 5.9 MB）" data-en="Download for macOS (v0.1.0 · 5.9 MB)">下载 macOS 安装包（v0.1.0 · 5.9 MB）</span>
-            </a>
-            <a class="btn btn-glass" href="https://github.com/welkinlab/projtidy" target="_blank" rel="noopener noreferrer">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z" />
-              </svg>
-              <span data-zh="GitHub 源码 ↗" data-en="View on GitHub ↗">GitHub 源码 ↗</span>
-            </a>
-          </div>
-
-          <p class="hero-trust-note">
-            <span class="nowrap" data-zh="不挪原文件" data-en="No File Moves">不挪原文件</span>
-            <span aria-hidden="true">·</span>
-            <span class="nowrap" data-zh="支持离线 AI" data-en="Offline AI Ready">支持离线 AI</span>
-            <span aria-hidden="true">·</span>
-            <span class="nowrap" data-zh="MIT 开源免费" data-en="Free &amp; MIT Open Source">MIT 开源免费</span>
-            <span aria-hidden="true">·</span>
-            <span class="nowrap" data-zh="绝不 rm -rf" data-en="Never rm -rf">绝不 rm -rf</span>
-          </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/welkinlab/projtidy/releases/download/v0.1.0/ProjTidy_0.1.0_aarch64.dmg" data-zh="下载 macOS 版（5.9 MB）" data-en="Download macOS (5.9 MB)">下载 macOS 版（5.9 MB）</a>
+          <a class="btn btn-secondary" href="#film" data-zh="▶ 看 1 分钟短片" data-en="▶ Watch 1-Min Film">▶ 看 1 分钟短片</a>
+          <a class="link-quiet" href="https://github.com/welkinlab/projtidy" target="_blank" rel="noopener noreferrer" data-zh="GitHub 源码 ↗" data-en="GitHub ↗">GitHub 源码 ↗</a>
         </div>
+      </div>
 
-        <div class="showcase-wrap">
-          <div class="stage-switcher" role="tablist" aria-label="Product Preview Mode">
-            <button id="tab-stage-video" class="stage-tab" type="button" role="tab"
-                    aria-selected="true" aria-controls="stage-panel-video" data-stage-tab="video">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M8 5.14v14l11-7-11-7z" />
-              </svg>
-              <span data-zh="1 分钟短片《电脑里的陌生人》" data-en="1-Min Film: Strangers on Your Disk">1 分钟短片《电脑里的陌生人》</span>
-            </button>
-            <button id="tab-stage-ui" class="stage-tab" type="button" role="tab"
-                    aria-selected="false" aria-controls="stage-panel-ui" data-stage-tab="ui">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="18" height="18" rx="3" />
-                <path d="M9 3v18M15 3v18" />
-              </svg>
-              <span data-zh="实机工作台界面" data-en="Live Workbench UI">实机工作台界面</span>
-            </button>
+      <!-- Hero Protagonist #1: Full-Width Frameless 5K Workbench -->
+      <div class="workbench-wrap">
+        <button id="workbench-trigger" class="workbench-frame" type="button" aria-label="Zoom ProjTidy workbench screenshot">
+          <img
+            src="./assets/screenshots/workbench-light.png"
+            width="5440"
+            height="3360"
+            alt="ProjTidy local project workbench interface"
+            loading="eager"
+            decoding="async"
+          />
+        </button>
+        <p class="workbench-caption" data-zh="点击图片可放大检视" data-en="Click to zoom">点击图片可放大检视</p>
+
+        <!-- Quiet 3-Pillar Strip -->
+        <div class="pillar-strip" aria-label="Core value pillars">
+          <div class="pillar-item">
+            <span class="pillar-title" data-zh="01 找得到" data-en="01 Find">01 找得到</span>
+            <span class="pillar-dot" aria-hidden="true">·</span>
+            <span class="pillar-desc" data-zh="散落收齐不挪原目录" data-en="Gather without moving files">散落收齐不挪原目录</span>
           </div>
-
-          <div id="macos-stage" class="macos-stage">
-            <div class="stage-glow" aria-hidden="true"></div>
-            <div class="macos-window">
-              <div class="macos-titlebar">
-                <div class="traffic-lights" aria-hidden="true">
-                  <span class="tl-red"></span>
-                  <span class="tl-amber"></span>
-                  <span class="tl-green"></span>
-                </div>
-                <div id="window-caption" class="window-caption"
-                     data-video-zh="1 分钟短片 · 《电脑里的陌生人》 (1080p)"
-                     data-video-en="1-Min Film · Strangers on Your Disk (1080p)"
-                     data-ui-zh="ProjTidy — 三栏 AI 项目本地工作台"
-                     data-ui-en="ProjTidy — 3-Pane Local AI Project Workbench">1 分钟短片 · 《电脑里的陌生人》 (1080p)</div>
-                <div class="titlebar-right">
-                  <span id="video-duration-pill" class="duration-pill">01:09 · 1080p</span>
-                  <button id="inspect-btn" class="inspect-btn" type="button" hidden>
-                    <span data-zh="点击放大检视 ⤢" data-en="Inspect Fullscreen ⤢">点击放大检视 ⤢</span>
-                  </button>
-                </div>
-              </div>
-
-              <div id="stage-panel-video" class="stage-panel stage-panel-video" role="tabpanel" aria-labelledby="tab-stage-video">
-                <video id="hero-demo-video" class="hero-video" controls playsinline preload="metadata" poster="./assets/media/video-poster.jpg" width="1920" height="1080">
-                  <source src="./assets/media/projtidy-strangers-v8-web.mp4" type="video/mp4" />
-                </video>
-              </div>
-
-              <div id="stage-panel-ui" class="stage-panel" role="tabpanel" aria-labelledby="tab-stage-ui" hidden>
-                <div id="macos-viewport" class="macos-viewport">
-                  <img id="hero-shot-img" src="./assets/screenshots/workbench-light.png" alt="ProjTidy 3-pane local workbench interface" width="5440" height="3360" />
-                </div>
-              </div>
-            </div>
+          <div class="pillar-item">
+            <span class="pillar-title" data-zh="02 看得懂" data-en="02 Understand">02 看得懂</span>
+            <span class="pillar-dot" aria-hidden="true">·</span>
+            <span class="pillar-desc" data-zh="离线 AI 大白话讲进度" data-en="Local AI plain summaries">离线 AI 大白话讲进度</span>
+          </div>
+          <div class="pillar-item">
+            <span class="pillar-title" data-zh="03 接得上" data-en="03 Resume">03 接得上</span>
+            <span class="pillar-dot" aria-hidden="true">·</span>
+            <span class="pillar-desc" data-zh="标星续改 / 回收站归档" data-en="Star or Trash-only archive">标星续改 / 回收站归档</span>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Module 3: Engineering Metrics Strip -->
-    <section class="metrics-section" aria-label="Engineering Metrics">
-      <div class="container">
-        <div class="metrics-grid">
-          <div class="metric-cell">
-            <strong class="metric-value is-blue">5.9 MB</strong>
-            <p class="metric-label" data-zh="Rust + Tauri v2 原生桌面客户端，轻量秒开" data-en="Native Rust + Tauri v2 client, instant startup">Rust + Tauri v2 原生桌面客户端，轻量秒开</p>
-          </div>
-          <div class="metric-cell">
-            <strong class="metric-value">0 Writes</strong>
-            <p class="metric-label" data-zh="不挪原文件，绝不往项目目录写入隐藏文件" data-en="No file moves, zero hidden files written to repos">不挪原文件，绝不往项目目录写入隐藏文件</p>
-          </div>
-          <div class="metric-cell">
-            <strong class="metric-value is-mint">100% Offline</strong>
-            <p class="metric-label" data-zh="支持本机 Ollama 断网解析，绝不读取 .env" data-en="Runs offline via local Ollama, never reads .env">支持本机 Ollama 断网解析，绝不读取 .env</p>
-          </div>
-          <div class="metric-cell">
-            <strong class="metric-value">100% Trash</strong>
-            <p class="metric-label" data-zh="过时项目归档瘦身一律进系统回收站，随时还原" data-en="All archiving &amp; slimming goes safely to Trash">过时项目归档瘦身一律进系统回收站，随时还原</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Module 4: Asymmetric 12-Col Bento Matrix (4 Pillars) -->
-    <section id="features" class="section-block">
+    <!-- 3. Section 2: Dedicated Full-Width 1-Minute Film -->
+    <section id="film" class="section-band film-section">
       <div class="container">
         <div class="section-header">
-          <span class="section-kicker" data-zh="核心能力" data-en="CORE CAPABILITIES">核心能力</span>
-          <h2 class="section-title" data-zh="为 Vibe Coding 时代打磨的四步闭环" data-en="Four calm steps for the Vibe Coding era">为 Vibe Coding 时代打磨的四步闭环</h2>
+          <p class="section-eyebrow" data-zh="01 / 1-MINUTE FILM" data-en="01 / 1-MINUTE FILM">01 / 1-MINUTE FILM</p>
+          <h2 class="section-title" data-zh="《电脑里的陌生人》：69 秒看懂 Vibe Coder 的真实痛点" data-en="Strangers on Your Disk: 69 Seconds to See Why">《电脑里的陌生人》：69 秒看懂 Vibe Coder 的真实痛点</h2>
+          <p class="section-lead" data-zh="当用 AI 十分钟搓出一个软件变成日常，两个月后满硬盘都是认不出的文件夹。" data-en="When building an app with AI takes ten minutes, two months later your disk is full of strangers.">当用 AI 十分钟搓出一个软件变成日常，两个月后满硬盘都是认不出的文件夹。</p>
         </div>
 
-        <div class="bento-grid">
-          <!-- Pillar 1 (7 Cols): Find -->
-          <article class="bento-card span-7">
-            <div>
-              <span class="bento-eyebrow">01 · FIND</span>
-              <h3 data-zh="找得到 · 散落项目一秒排好队" data-en="Find · Gather scattered projects without moving files">找得到 · 散落项目一秒排好队</h3>
-              <p data-zh="不挪原文件、不往目录里写隐藏文件，一键把桌面、下载与工作区里的 AI 半成品收进高密度三栏工作台，支持秒搜、标签筛选与空格快速预览。"
-                 data-en="Never moves a folder or writes hidden files inside it. Pull scattered AI builds from Desktop, Downloads, and workspaces into one high-density 3-pane workbench with instant search, tag filters, and Spacebar Quick Look.">
-                不挪原文件、不往目录里写隐藏文件，一键把桌面、下载与工作区里的 AI 半成品收进高密度三栏工作台，支持秒搜、标签筛选与空格快速预览。
-              </p>
-            </div>
-            <div class="mini-widget">
-              <div class="filter-chips">
-                <button class="filter-chip is-active" type="button" data-zh="全部项目" data-en="All Projects">全部项目</button>
-                <button class="filter-chip" type="button" data-zh="星标续做" data-en="Starred">星标续做</button>
-                <button class="filter-chip" type="button" data-zh="桌面 / 下载" data-en="Desktop &amp; Downloads">桌面 / 下载</button>
-                <button class="filter-chip is-warn" type="button" data-zh="久未打开" data-en="Dormant">久未打开</button>
-              </div>
-              <div class="mini-repo-grid">
-                <div class="mini-repo-tile">
-                  <div class="mini-repo-name">weekly-report-web</div>
-                  <div class="mini-repo-bar"><i style="width:86%"></i></div>
-                  <div class="mini-repo-meta" data-zh="桌面 · ★ 续做中" data-en="Desktop · ★ Active">桌面 · ★ 续做中</div>
-                </div>
-                <div class="mini-repo-tile">
-                  <div class="mini-repo-name">side-hustle-calc</div>
-                  <div class="mini-repo-bar"><i style="width:62%"></i></div>
-                  <div class="mini-repo-meta" data-zh="下载 · 待确认进度" data-en="Downloads · Resume">下载 · 待确认进度</div>
-                </div>
-                <div class="mini-repo-tile">
-                  <div class="mini-repo-name">local-rag-notes</div>
-                  <div class="mini-repo-bar"><i style="width:48%"></i></div>
-                  <div class="mini-repo-meta" data-zh="工作区 · 已同步" data-en="Workspace · Synced">工作区 · 已同步</div>
-                </div>
-              </div>
-              <div class="kbd-hint">
-                <span class="kbd-cap"><kbd>Space</kbd> <span>Quick Look README</span></span>
-                <span data-zh="原路径不动 · 卡片 / 列表秒切" data-en="Files stay in place · Card / List view">原路径不动 · 卡片 / 列表秒切</span>
-              </div>
-            </div>
+        <div class="cinema-frame">
+          <video
+            id="film-player"
+            controls
+            playsinline
+            preload="metadata"
+            poster="./assets/media/video-poster.jpg"
+          >
+            <source src="./assets/media/projtidy-strangers-v8-web.mp4" type="video/mp4" />
+          </video>
+          <button id="film-play-overlay" class="film-play-overlay" type="button" aria-label="Play 1-minute film">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.14-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Section 3: Four-Step Capabilities (Architectural Hairline 2×2 Grid) -->
+    <section id="features" class="section-plain">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-eyebrow" data-zh="02 / CAPABILITIES" data-en="02 / CAPABILITIES">02 / CAPABILITIES</p>
+          <h2 class="section-title" data-zh="四步闭环，让每个 AI 半成品都有归处" data-en="Four calm steps for every AI project">四步闭环，让每个 AI 半成品都有归处</h2>
+        </div>
+
+        <div class="capabilities-grid">
+          <article class="cap-cell">
+            <p class="cap-index" data-zh="01 · FIND" data-en="01 · FIND">01 · FIND</p>
+            <h3 class="cap-title" data-zh="找得到 · 散落项目一秒排好队" data-en="Find · Gather without moving a single file">找得到 · 散落项目一秒排好队</h3>
+            <p class="cap-desc" data-zh="不用挪动原目录、不往项目里写任何隐藏文件，桌面、下载与工作区里的半成品统一收进三栏工作台，秒搜、筛选、空格快速预览。" data-en="Index scattered prototypes across Desktop, Downloads, and dev folders without moving directories or writing hidden dotfiles. Search instantly, filter cleanly, and hit Space to preview.">不用挪动原目录、不往项目里写任何隐藏文件，桌面、下载与工作区里的半成品统一收进三栏工作台，秒搜、筛选、空格快速预览。</p>
+            <p class="cap-spec" data-zh="零目录侵入 · 卡片/列表双视图 · Space 预览" data-en="Zero folder intrusion · Card &amp; list views · Space preview">零目录侵入 · 卡片/列表双视图 · Space 预览</p>
           </article>
 
-          <!-- Pillar 2 (5 Cols): Understand -->
-          <article class="bento-card span-5">
-            <div>
-              <span class="bento-eyebrow">02 · UNDERSTAND</span>
-              <h3 data-zh="看得懂 · 离线 AI 大白话讲清用途与进度" data-en="Understand · Plain-language summaries, even offline">看得懂 · 离线 AI 大白话讲清用途与进度</h3>
-              <p data-zh="不只复读技术栈，直接用大白话讲清「这是什么软件、做到哪一步」。支持本机 Ollama 断网运行与 DeepSeek / Gemini / OpenAI 兼容接口，绝不读取 .env 等密钥文件。"
-                 data-en="Goes beyond repeating tech stacks to explain in plain words what an app does and how far along it is. Runs 100% offline with local Ollama or via DeepSeek / Gemini / OpenAI-compatible APIs — never reading .env secrets.">
-                不只复读技术栈，直接用大白话讲清「这是什么软件、做到哪一步」。支持本机 Ollama 断网运行与 DeepSeek / Gemini / OpenAI 兼容接口，绝不读取 .env 等密钥文件。
-              </p>
-            </div>
-            <div class="mini-widget">
-              <div class="ai-widget-head">
-                <span class="ai-title-tag" data-zh="✦ AI 大白话解析 · Ollama 离线" data-en="✦ Plain-Language AI · Ollama">✦ AI 大白话解析 · Ollama 离线</span>
-                <span class="mask-badge" data-zh="🔒 .env 已屏蔽" data-en="🔒 .env Masked">🔒 .env 已屏蔽</span>
-              </div>
-              <div class="ai-lines">
-                <div class="ai-line" data-zh="「副业回本计算器」— 已完成收支表单与图表，待补导出功能。" data-en="&quot;Side-Hustle Calc&quot; — Forms &amp; charts built, CSV export left.">「副业回本计算器」— 已完成收支表单与图表，待补导出功能。</div>
-                <div class="ai-line" data-zh="跳过脚手架模板，行级正则脱敏，密钥绝不离开本机。" data-en="Skips boilerplate READMEs with line-level redaction; secrets stay local.">跳过脚手架模板，行级正则脱敏，密钥绝不离开本机。</div>
-              </div>
-              <div class="model-chips">
-                <span class="model-chip">Ollama</span>
-                <span class="model-chip">DeepSeek</span>
-                <span class="model-chip">Gemini</span>
-                <span class="model-chip">OpenAI</span>
-              </div>
-            </div>
+          <article class="cap-cell">
+            <p class="cap-index" data-zh="02 · UNDERSTAND" data-en="02 · UNDERSTAND">02 · UNDERSTAND</p>
+            <h3 class="cap-title" data-zh="看得懂 · 离线 AI 大白话讲清用途与进度" data-en="Understand · Plain-language summaries, even offline">看得懂 · 离线 AI 大白话讲清用途与进度</h3>
+            <p class="cap-desc" data-zh="不只复读技术栈，直接讲清「这是什么软件、做到哪一步」。支持本机 Ollama 断网运行与 DeepSeek / Gemini / OpenAI 兼容接口，绝不触碰 .env 等密钥。" data-en="Go beyond stack labels to explain what each app actually does and where you stopped. Works fully offline with Ollama or via DeepSeek, Gemini, and OpenAI-compatible APIs without touching .env secrets.">不只复读技术栈，直接讲清「这是什么软件、做到哪一步」。支持本机 Ollama 断网运行与 DeepSeek / Gemini / OpenAI 兼容接口，绝不触碰 .env 等密钥。</p>
+            <p class="cap-spec" data-zh="Ollama 离线 · DeepSeek · Gemini · 行级密钥脱敏" data-en="Offline Ollama · DeepSeek · Gemini · Line-level secret redaction">Ollama 离线 · DeepSeek · Gemini · 行级密钥脱敏</p>
           </article>
 
-          <!-- Pillar 3 (5 Cols): Resume -->
-          <article class="bento-card span-5">
-            <div>
-              <span class="bento-eyebrow">03 · RESUME</span>
-              <h3 data-zh="接得上 · 标星置顶，一键拉起常用工具接着改" data-en="Resume · Star favorites and jump back into your tools">接得上 · 标星置顶，一键拉起常用工具接着改</h3>
-              <p data-zh="想继续打磨的项目打星置顶，自动识别关联编辑器（VS Code / Cursor / JetBrains / Orca）与 GitHub 远端同步差异，一键续改、严格 fast-forward 安全推送。"
-                 data-en="Star projects worth finishing to pin them on top. Detects linked editors (VS Code, Cursor, JetBrains, Orca) and live GitHub sync diffs — reopen in one click and push safely with strict fast-forward.">
-                想继续打磨的项目打星置顶，自动识别关联编辑器（VS Code / Cursor / JetBrains / Orca）与 GitHub 远端同步差异，一键续改、严格 fast-forward 安全推送。
-              </p>
-            </div>
-            <div class="mini-widget">
-              <div class="sync-flow sync-flow-compact">
-                <div class="sync-node">★ Local · main</div>
-                <div class="sync-bridge">
-                  <span class="sync-stat">↑ 2 ahead · 0 dirty</span>
-                  <div class="sync-line" aria-hidden="true"></div>
-                </div>
-                <div class="sync-node">GitHub</div>
-              </div>
-              <div class="sync-badges">
-                <span class="ff-pill">Fast-Forward Safe</span>
-                <span class="no-force-pill" data-zh="✕ 禁用 --force" data-en="✕ No --force">✕ 禁用 --force</span>
-              </div>
-              <div class="ide-chips">
-                <span class="ide-chip">Cursor</span>
-                <span class="ide-chip">VS Code</span>
-                <span class="ide-chip">JetBrains</span>
-                <span class="ide-chip">Orca</span>
-              </div>
-            </div>
+          <article class="cap-cell">
+            <p class="cap-index" data-zh="03 · RESUME" data-en="03 · RESUME">03 · RESUME</p>
+            <h3 class="cap-title" data-zh="接得上 · 标星置顶，一键拉起常用工具接着改" data-en="Resume · Star favorites and reopen your tools">接得上 · 标星置顶，一键拉起常用工具接着改</h3>
+            <p class="cap-desc" data-zh="想继续打磨的项目标星置顶，自动识别关联编辑器（VS Code / Cursor / JetBrains / Orca）与 GitHub 远端差异，一键续改、严格 fast-forward 安全推送。" data-en="Star active apps to keep them pinned on top. Automatically detects VS Code, Cursor, JetBrains, and Orca alongside GitHub remote status with strict fast-forward sync safety.">想继续打磨的项目标星置顶，自动识别关联编辑器（VS Code / Cursor / JetBrains / Orca）与 GitHub 远端差异，一键续改、严格 fast-forward 安全推送。</p>
+            <p class="cap-spec" data-zh="Cursor · VS Code · JetBrains · Orca · FF-only 同步" data-en="Cursor · VS Code · JetBrains · Orca · FF-only sync">Cursor · VS Code · JetBrains · Orca · FF-only 同步</p>
           </article>
 
-          <!-- Pillar 4 (7 Cols): Archive -->
-          <article class="bento-card span-7">
-            <div>
-              <span class="bento-eyebrow">04 · ARCHIVE</span>
-              <h3 data-zh="体面放下 · 过时项目安全归档进回收站" data-en="Archive · Reclaim space cleanly via system Trash">体面放下 · 过时项目安全归档进回收站</h3>
-              <p data-zh="确定不再做的旧项目，一键将 node_modules / target / .venv 等临时依赖体面瘦身进系统回收站（绝不 rm -rf），哪天反悔还能原样捞回来。"
-                 data-en="When you decide to retire an old prototype, cleanly slim regenerable caches (node_modules, target, .venv) into the system Trash — never rm -rf — so you can always restore it if you change your mind.">
-                确定不再做的旧项目，一键将 node_modules / target / .venv 等临时依赖体面瘦身进系统回收站（绝不 rm -rf），哪天反悔还能原样捞回来。
-              </p>
-            </div>
-            <div class="mini-widget">
-              <div class="reclaim-head">
-                <span class="reclaim-badge" data-zh="可安全归档 4.00 GB → 系统回收站" data-en="Safely Archive 4.00 GB → System Trash">可安全归档 4.00 GB → 系统回收站</span>
-                <span class="guard-pill" data-zh="活跃编辑器会话自动拦截" data-en="Active IDE Session Guard">活跃编辑器会话自动拦截</span>
-              </div>
-              <div class="storage-bar" aria-hidden="true">
-                <span class="seg-src"></span>
-                <span class="seg-node"></span>
-                <span class="seg-rust"></span>
-              </div>
-              <div class="storage-legend">
-                <span class="legend-item"><i class="dot-swatch" style="background:var(--brand-blue)"></i><span data-zh="源码完整保留 148 MB" data-en="Source Kept 148 MB">源码完整保留 148 MB</span></span>
-                <span class="legend-item"><i class="dot-swatch" style="background:var(--brand-mint)"></i>node_modules 2.14 GB</span>
-                <span class="legend-item"><i class="dot-swatch" style="background:var(--brand-amber)"></i>target/ 1.86 GB</span>
-              </div>
-              <div class="kbd-hint">
-                <span data-zh="所有归档操作附带 JSONL 审计日志，随时一键放回原处" data-en="Every archive writes a JSONL audit trail — Put Back anytime">所有归档操作附带 JSONL 审计日志，随时一键放回原处</span>
-              </div>
-            </div>
+          <article class="cap-cell">
+            <p class="cap-index" data-zh="04 · ARCHIVE" data-en="04 · ARCHIVE">04 · ARCHIVE</p>
+            <h3 class="cap-title" data-zh="体面放下 · 过时项目安全归档进回收站" data-en="Archive · Clean up space safely via system Trash">体面放下 · 过时项目安全归档进回收站</h3>
+            <p class="cap-desc" data-zh="确定不再做的旧项目，一键将 node_modules / target / .venv 等临时构建包移入系统回收站（绝不 rm -rf），哪天反悔还能原样捞回来。" data-en="Ready to retire an old prototype? Send heavy build folders like node_modules, target, and .venv straight to system Trash—never rm -rf—so you can restore them anytime.">确定不再做的旧项目，一键将 node_modules / target / .venv 等临时构建包移入系统回收站（绝不 rm -rf），哪天反悔还能原样捞回来。</p>
+            <p class="cap-spec" data-zh="全程回收站 · 绝不 rm -rf · 活跃编辑器自动拦截" data-en="Trash-only · Never rm -rf · Active IDE guard">全程回收站 · 绝不 rm -rf · 活跃编辑器自动拦截</p>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- Module 5: Six Safety Invariants Enforced in Rust -->
-    <section id="security" class="section-block">
+    <!-- 5. Section 4: Six Rust Safety Invariants -->
+    <section id="security" class="section-band">
       <div class="container">
         <div class="section-header">
-          <span class="section-kicker" data-zh="安全与隐私底座" data-en="SECURITY &amp; PRIVACY BY DESIGN">安全与隐私底座</span>
-          <h2 class="section-title" data-zh="每一条底线，都写死在 Rust 代码里" data-en="Six safety invariants enforced in Rust">每一条底线，都写死在 Rust 代码里</h2>
-          <p class="section-subtitle" data-zh="管理本机项目与文件，信任必须靠架构硬约束兜底，而非靠弹窗免责。" data-en="Local project tools earn trust through hard engineering boundaries, never disclaimers.">
-            管理本机项目与文件，信任必须靠架构硬约束兜底，而非靠弹窗免责。
-          </p>
+          <p class="section-eyebrow" data-zh="03 / SAFETY BY DESIGN" data-en="03 / SAFETY BY DESIGN">03 / SAFETY BY DESIGN</p>
+          <h2 class="section-title" data-zh="每一条安全底线，都写死在 Rust 里" data-en="Six safety invariants enforced in Rust">每一条安全底线，都写死在 Rust 里</h2>
         </div>
 
-        <div class="vault-panel">
-          <div class="security-grid">
-            <article class="security-card">
-              <div class="security-top">
-                <span class="sec-icon" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" />
-                  </svg>
-                </span>
-                <span class="sec-tag">System Trash API</span>
-              </div>
-              <h3 data-zh="全程系统回收站，绝不 rm -rf" data-en="Trash-Only, Never rm -rf">全程系统回收站，绝不 rm -rf</h3>
-              <p data-zh="所有依赖瘦身与归档删除一律走系统回收站（当前通过 macOS Trash API），并生成可追溯的 JSONL 审计日志。"
-                 data-en="Every cache cleanup and project archive routes through the system Trash (via macOS Trash API today) with a recoverable JSONL audit log.">
-                所有依赖瘦身与归档删除一律走系统回收站（当前通过 macOS Trash API），并生成可追溯的 JSONL 审计日志。
-              </p>
-            </article>
+        <div class="safety-grid">
+          <article class="safety-tile">
+            <span class="safety-num">01</span>
+            <h3 class="safety-title" data-zh="全程回收站，绝不 rm -rf" data-en="Trash-only, never rm -rf">全程回收站，绝不 rm -rf</h3>
+            <p class="safety-desc" data-zh="所有清理与归档动作均通过系统回收站完成，没有任何不可逆的物理删除路径。" data-en="Every cleanup routes strictly through the OS Trash. Zero irreversible delete paths exist in the binary.">所有清理与归档动作均通过系统回收站完成，没有任何不可逆的物理删除路径。</p>
+          </article>
 
-            <article class="security-card">
-              <div class="security-top">
-                <span class="sec-icon" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                    <path d="m9 12 2 2 4-4" />
-                  </svg>
-                </span>
-                <span class="sec-tag">0 Repo Writes</span>
-              </div>
-              <h3 data-zh="不挪原文件，零目录污染" data-en="Zero Repo Pollution">不挪原文件，零目录污染</h3>
-              <p data-zh="项目原地不动；标签、星标、备注与扫描缓存全部存于独立应用数据目录，绝不修改 mtime 或 git status。"
-                 data-en="Projects stay untouched in place. Tags, stars, notes, and scan caches live in isolated app storage — never altering mtime or git status.">
-                项目原地不动；标签、星标、备注与扫描缓存全部存于独立应用数据目录，绝不修改 mtime 或 git status。
-              </p>
-            </article>
+          <article class="safety-tile">
+            <span class="safety-num">02</span>
+            <h3 class="safety-title" data-zh="零目录污染" data-en="Zero directory pollution">零目录污染</h3>
+            <p class="safety-desc" data-zh="索引、分类与 AI 摘要全部存在应用本地数据区，不往项目目录写配置文件，也不篡改 mtime。" data-en="Indexes, tags, and summaries stay inside app data—never writing config dotfiles into repos or altering mtime.">索引、分类与 AI 摘要全部存在应用本地数据区，不往项目目录写配置文件，也不篡改 mtime。</p>
+          </article>
 
-            <article class="security-card">
-              <div class="security-top">
-                <span class="sec-icon" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="11" width="18" height="11" rx="2" />
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                  </svg>
-                </span>
-                <span class="sec-tag">0600 secrets.json</span>
-              </div>
-              <h3 data-zh="密钥隔离与行级脱敏" data-en="Key Isolation &amp; Redaction">密钥隔离与行级脱敏</h3>
-              <p data-zh="API Key 以 0600 权限单独存放；绝不读取 .env* 或私钥内容，AI 摘要与日志均经正则脱敏。"
-                 data-en="API keys are isolated with 0600 permissions. Never reads .env* or private keys; prompts and logs are regex-redacted.">
-                API Key 以 0600 权限单独存放；绝不读取 .env* 或私钥内容，AI 摘要与日志均经正则脱敏。
-              </p>
-            </article>
+          <article class="safety-tile">
+            <span class="safety-num">03</span>
+            <h3 class="safety-title" data-zh="密钥隔离与行级脱敏" data-en="Secret isolation &amp; redaction">密钥隔离与行级脱敏</h3>
+            <p class="safety-desc" data-zh="内置黑名单硬跳过 .env* 与私钥文件，AI 摘要前再做行级正则脱敏，防凭据外泄。" data-en="Hardcoded denylists skip .env* and private keys; remaining snippets undergo line-level regex redaction first.">内置黑名单硬跳过 .env* 与私钥文件，AI 摘要前再做行级正则脱敏，防凭据外泄。</p>
+          </article>
 
-            <article class="security-card">
-              <div class="security-top">
-                <span class="sec-icon" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M9 12h6M12 9v6" />
-                  </svg>
-                </span>
-                <span class="sec-tag">TCC-Safe Scan</span>
-              </div>
-              <h3 data-zh="防误弹系统权限窗" data-en="TCC-Safe Directory Scan">防误弹系统权限窗</h3>
-              <p data-zh="路径校验自动跳过无关的系统受保护目录，避免扫描项目时高频触发 macOS TCC 系统授权弹窗。"
-                 data-en="Path validation skips unrelated system-protected folders so scanning never spams macOS TCC permission prompts.">
-                路径校验自动跳过无关的系统受保护目录，避免扫描项目时高频触发 macOS TCC 系统授权弹窗。
-              </p>
-            </article>
+          <article class="safety-tile">
+            <span class="safety-num">04</span>
+            <h3 class="safety-title" data-zh="防误弹权限窗" data-en="No permission-prompt spam">防误弹权限窗</h3>
+            <p class="safety-desc" data-zh="默认绕开照片图库、文稿受保护区等敏感系统目录，不反复触发 macOS 授权弹窗打扰。" data-en="Scanner defaults skip protected macOS containers so repeated system permission dialogs never interrupt you.">默认绕开照片图库、文稿受保护区等敏感系统目录，不反复触发 macOS 授权弹窗打扰。</p>
+          </article>
 
-            <article class="security-card">
-              <div class="security-top">
-                <span class="sec-icon" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                    <path d="M14 2v6h6M9 15h6" />
-                  </svg>
-                </span>
-                <span class="sec-tag">.projtidy.bak</span>
-              </div>
-              <h3 data-zh="IDE 只读检测与自动备份" data-en="Read-Only IDE Probe &amp; Backup">IDE 只读检测与自动备份</h3>
-              <p data-zh="扫描编辑器关联记录采用只读连接；仅在用户确认清理记录时先自动生成 .projtidy.bak 备份。"
-                 data-en="Editor workspace databases are inspected read-only; cleaning stale entries automatically writes a .projtidy.bak backup first.">
-                扫描编辑器关联记录采用只读连接；仅在用户确认清理记录时先自动生成 .projtidy.bak 备份。
-              </p>
-            </article>
+          <article class="safety-tile">
+            <span class="safety-num">05</span>
+            <h3 class="safety-title" data-zh="IDE 只读检测与自动拦截" data-en="Read-only IDE guard">IDE 只读检测与自动拦截</h3>
+            <p class="safety-desc" data-zh="清理前只读检查活跃的编辑器与终端工作区，发现项目正处于打开状态即自动拦截清理。" data-en="Before cleaning, read-only session checks detect active editors or terminals and automatically block cleanup.">清理前只读检查活跃的编辑器与终端工作区，发现项目正处于打开状态即自动拦截清理。</p>
+          </article>
 
-            <article class="security-card">
-              <div class="security-top">
-                <span class="sec-icon" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="16 18 22 12 16 6" />
-                    <polyline points="8 6 2 12 8 18" />
-                  </svg>
-                </span>
-                <span class="sec-tag">67 Rust Tests</span>
-              </div>
-              <h3 data-zh="零重定向与严格 CSP 策略" data-en="Zero Redirects &amp; Hardened CSP">零重定向与严格 CSP 策略</h3>
-              <p data-zh="HTTP 客户端禁用危险重定向、限制 2 MiB 响应上限，前端启用严格 CSP 并通过 67 项 Rust 单测。"
-                 data-en="Outbound HTTP disables unsafe redirects with a 2 MiB cap, enforced alongside hardened CSP and 67 Rust unit tests.">
-                HTTP 客户端禁用危险重定向、限制 2 MiB 响应上限，前端启用严格 CSP 并通过 67 项 Rust 单测。
-              </p>
-            </article>
-          </div>
+          <article class="safety-tile">
+            <span class="safety-num">06</span>
+            <h3 class="safety-title" data-zh="严格 CSP 与纯本地优先" data-en="Strict CSP &amp; local-first">严格 CSP 与纯本地优先</h3>
+            <p class="safety-desc" data-zh="零遥测、无强制登录与云端绑定，前端运行在严格内容安全策略之下，断网即可完整使用。" data-en="Zero telemetry, no mandatory login or cloud lock-in, strict Content Security Policy, and complete offline use.">零遥测、无强制登录与云端绑定，前端运行在严格内容安全策略之下，断网即可完整使用。</p>
+          </article>
         </div>
       </div>
     </section>
 
-    <!-- Module 6: 30-Second Install & Verification -->
-    <section id="install" class="section-block">
+    <!-- 6. Section 5: Install & FAQ -->
+    <section id="install" class="section-plain install-section">
       <div class="container">
         <div class="section-header">
-          <span class="section-kicker" data-zh="立即体验" data-en="GET STARTED">立即体验</span>
+          <p class="section-eyebrow" data-zh="04 / GET STARTED" data-en="04 / GET STARTED">04 / GET STARTED</p>
           <h2 class="section-title" data-zh="30 秒上手，把散落项目收进大本营" data-en="Up and running in 30 seconds">30 秒上手，把散落项目收进大本营</h2>
         </div>
 
         <div class="install-grid">
-          <div class="install-card">
-            <div>
-              <div class="spec-pills">
-                <span class="spec-pill">ProjTidy v0.1.0</span>
-                <span class="spec-pill">Apple Silicon (aarch64)</span>
-                <span class="spec-pill">5.9 MB</span>
-              </div>
-              <ol class="install-steps">
-                <li class="install-step">
-                  <span class="step-num">1</span>
-                  <p data-zh="下载 ProjTidy_0.1.0_aarch64.dmg 并双击挂载磁盘映像；" data-en="Download ProjTidy_0.1.0_aarch64.dmg and double-click to mount;">下载 ProjTidy_0.1.0_aarch64.dmg 并双击挂载磁盘映像；</p>
-                </li>
-                <li class="install-step">
-                  <span class="step-num">2</span>
-                  <p data-zh="将 ProjTidy.app 拖入 Applications 文件夹完成安装；" data-en="Drag ProjTidy.app into your Applications folder;">将 ProjTidy.app 拖入 Applications 文件夹完成安装；</p>
-                </li>
-                <li class="install-step">
-                  <span class="step-num">3</span>
-                  <p data-zh="开源初版为 ad-hoc 签名（暂未 Apple 公证），首次打开如提示隔离，在终端运行右侧 xattr -cr 命令一次即可。" data-en="The initial v0.1.0 release is ad-hoc signed. If macOS Gatekeeper warns on first launch, run the xattr -cr command on the right once.">开源初版为 ad-hoc 签名（暂未 Apple 公证），首次打开如提示隔离，在终端运行右侧 xattr -cr 命令一次即可。</p>
-                </li>
-              </ol>
-            </div>
-            <div class="install-actions">
-              <a class="btn btn-primary btn-compact" href="https://github.com/welkinlab/projtidy/releases/download/v0.1.0/ProjTidy_0.1.0_aarch64.dmg">
-                <span data-zh="下载 v0.1.0 DMG" data-en="Download v0.1.0 DMG">下载 v0.1.0 DMG</span>
-              </a>
-              <a class="btn btn-glass btn-compact" href="https://github.com/welkinlab/projtidy/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">
-                <span data-zh="Release Notes ↗" data-en="Release Notes ↗">Release Notes ↗</span>
-              </a>
-            </div>
+          <div class="install-primary">
+            <a class="btn btn-primary btn-install" href="https://github.com/welkinlab/projtidy/releases/download/v0.1.0/ProjTidy_0.1.0_aarch64.dmg" data-zh="下载 macOS 版（v0.1.0 · Apple Silicon · 5.9 MB）" data-en="Download macOS (v0.1.0 · Apple Silicon · 5.9 MB)">下载 macOS 版（v0.1.0 · Apple Silicon · 5.9 MB）</a>
+            <p class="install-meta" data-zh="macOS 13+ · Tauri v2 + Rust 原生构建 · MIT 开源协议" data-en="macOS 13+ · Native Tauri v2 + Rust · MIT Open Source">macOS 13+ · Tauri v2 + Rust 原生构建 · MIT 开源协议</p>
+            <p class="install-roadmap" data-zh="Windows 版与多语言界面正在 v0.2.0 规划推进中。所有源码已在 GitHub 公开，支持自行构建或关注 Release 更新。" data-en="Windows support and full multilingual UI are planned for v0.2.0. Full source is open on GitHub if you want to build locally or follow releases.">Windows 版与多语言界面正在 v0.2.0 规划推进中。所有源码已在 GitHub 公开，支持自行构建或关注 Release 更新。</p>
           </div>
 
-          <div class="terminal-card">
-            <div class="terminal-bar">
-              <div class="traffic-lights" aria-hidden="true">
-                <span class="tl-red"></span>
-                <span class="tl-amber"></span>
-                <span class="tl-green"></span>
+          <div class="install-terminal-col">
+            <div class="terminal-card">
+              <div class="terminal-head">
+                <span class="terminal-label" data-zh="MACOS AD-HOC SIGNING" data-en="MACOS AD-HOC SIGNING">MACOS AD-HOC SIGNING</span>
+                <button id="copy-xattr-btn" class="copy-btn" type="button" data-copy="xattr -cr /Applications/ProjTidy.app" data-zh="复制" data-en="Copy">复制</button>
               </div>
-              <div class="terminal-tabs" role="tablist" aria-label="Install Commands">
-                <button class="term-tab" type="button" role="tab" aria-selected="true"
-                        data-term-panel="verify"
-                        data-zh="首次打开与校验" data-en="First Launch &amp; Verify">首次打开与校验</button>
-                <button class="term-tab" type="button" role="tab" aria-selected="false"
-                        data-term-panel="source"
-                        data-zh="从源码构建" data-en="Build from Source">从源码构建</button>
-              </div>
+              <pre class="terminal-code"><code>xattr -cr /Applications/ProjTidy.app</code></pre>
             </div>
-            <div class="terminal-body">
-              <div class="term-panel" data-panel-id="verify">
-                <div>
-                  <div class="cmd-block-label" data-zh="解除 macOS 首次隔离提示（执行一次）" data-en="Clear macOS Gatekeeper quarantine (run once)">解除 macOS 首次隔离提示（执行一次）</div>
-                  <div class="cmd-box">
-                    <pre id="cmd-xattr" class="cmd-code">xattr -cr /Applications/ProjTidy.app</pre>
-                    <button class="copy-btn" type="button" data-copy-target="cmd-xattr" data-zh="复制" data-en="Copy">复制</button>
-                  </div>
-                </div>
-                <div>
-                  <div class="cmd-block-label" data-zh="SHA-256 校验值 (ProjTidy_0.1.0_aarch64.dmg)" data-en="SHA-256 Checksum (ProjTidy_0.1.0_aarch64.dmg)">SHA-256 校验值 (ProjTidy_0.1.0_aarch64.dmg)</div>
-                  <div class="cmd-box">
-                    <pre id="cmd-sha" class="cmd-code">13658cf1ce953bf4187fa475d61e8c0cf9893cadc2e34d7c32ab0e5188f1dea3</pre>
-                    <button class="copy-btn" type="button" data-copy-target="cmd-sha" data-zh="复制" data-en="Copy">复制</button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="term-panel" data-panel-id="source" hidden>
-                <div>
-                  <div class="cmd-block-label" data-zh="克隆仓库并在本地通过 pnpm + Tauri 运行" data-en="Clone and run locally with pnpm + Tauri">克隆仓库并在本地通过 pnpm + Tauri 运行</div>
-                  <div class="cmd-box">
-                    <pre id="cmd-source" class="cmd-code is-multiline">git clone https://github.com/welkinlab/projtidy.git
-cd projtidy && pnpm install && pnpm tauri dev</pre>
-                    <button class="copy-btn" type="button" data-copy-target="cmd-source" data-zh="复制" data-en="Copy">复制</button>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <p class="terminal-note" data-zh="开源自签名分发：若首次打开系统提示「已损坏」，将应用拖入「应用程序」后运行上方命令一次即可。" data-en="Ad-hoc signed open-source build: if macOS warns the app is damaged on first launch, drag it to Applications and run the command above once.">开源自签名分发：若首次打开系统提示「已损坏」，将应用拖入「应用程序」后运行上方命令一次即可。</p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Module 7: FAQ -->
-    <section id="faq" class="section-block">
+    <section id="faq" class="section-plain faq-section">
       <div class="container">
-        <div class="section-header">
-          <span class="section-kicker">FAQ</span>
-          <h2 class="section-title" data-zh="常见问题与路线图" data-en="Frequently Asked Questions">常见问题与路线图</h2>
-        </div>
-
-        <div class="faq-list">
-          <div class="faq-item is-open">
-            <button class="faq-trigger" type="button" aria-expanded="true">
-              <span data-zh="不懂代码、只是平时用 AI 搓过不少小工具，也能用吗？" data-en="Can I use ProjTidy if I build apps with AI and don't code full-time?">不懂代码、只是平时用 AI 搓过不少小工具，也能用吗？</span>
-              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </button>
-            <div class="faq-collapse">
-              <div class="faq-inner">
-                <div class="faq-answer"
-                     data-zh="完全可以，这正是 ProjTidy 的出发点。你不需要翻配置文件或记文件夹命名：把平时散落在桌面、下载或工作区里的目录加进来，它会自动用大白话讲清每个项目是干嘛的、做到哪一步，标星后还能一键拉起常用工具接着改。"
-                     data-en="Absolutely — that is exactly who ProjTidy is designed for. Add the folders where your AI experiments live (Desktop, Downloads, workspaces), and it translates each project into plain-language summaries and status so you can star favorites and jump right back in.">
-                  完全可以，这正是 ProjTidy 的出发点。你不需要翻配置文件或记文件夹命名：把平时散落在桌面、下载或工作区里的目录加进来，它会自动用大白话讲清每个项目是干嘛的、做到哪一步，标星后还能一键拉起常用工具接着改。
-                </div>
-              </div>
-            </div>
+        <div class="faq-column">
+          <div class="section-header">
+            <p class="section-eyebrow" data-zh="05 / FAQ" data-en="05 / FAQ">05 / FAQ</p>
+            <h2 class="section-title" data-zh="常见问题" data-en="Frequently asked questions">常见问题</h2>
           </div>
 
-          <div class="faq-item">
-            <button class="faq-trigger" type="button" aria-expanded="false">
-              <span data-zh="AI 分析会把我的项目源码或 .env 密钥发给云端吗？" data-en="Does AI analysis upload my source code or .env secrets?">AI 分析会把我的项目源码或 .env 密钥发给云端吗？</span>
-              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </button>
-            <div class="faq-collapse">
-              <div class="faq-inner">
-                <div class="faq-answer"
-                     data-zh="不会。ProjTidy 绝不读取 .env* 或私钥文件，仅提取项目标题、目录结构、设计文档与经过行级脱敏的关键入口线索。如果你希望 100% 不出本机，可直接切换到本地 Ollama 模型断网解析。"
-                     data-en="No. ProjTidy never reads .env* or private key files. It only extracts titles, folder layout, design docs, and regex-redacted entry clues — or runs 100% offline via local Ollama.">
-                  不会。ProjTidy 绝不读取 .env* 或私钥文件，仅提取项目标题、目录结构、设计文档与经过行级脱敏的关键入口线索。如果你希望 100% 不出本机，可直接切换到本地 Ollama 模型断网解析。
-                </div>
-              </div>
-            </div>
-          </div>
+          <div class="faq-list">
+            <details class="faq-item">
+              <summary class="faq-q">
+                <span data-zh="会移动我的项目文件夹，或改坏原代码吗？" data-en="Will ProjTidy move my project folders or modify my code?">会移动我的项目文件夹，或改坏原代码吗？</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <p class="faq-a" data-zh="不会。扫描过程完全只读，所有索引、分类和 AI 摘要只存在 ProjTidy 自己的本地数据目录里，既不挪动原目录，也不写入隐藏配置文件或改变修改时间。" data-en="No. Scanning is strictly read-only. Indexes, categories, and AI summaries live in ProjTidy's own app data directory—nothing is moved, no dotfiles are written, and original timestamps stay untouched.">不会。扫描过程完全只读，所有索引、分类和 AI 摘要只存在 ProjTidy 自己的本地数据目录里，既不挪动原目录，也不写入隐藏配置文件或改变修改时间。</p>
+            </details>
 
-          <div class="faq-item">
-            <button class="faq-trigger" type="button" aria-expanded="false">
-              <span data-zh="收拢或归档会挪动原文件、或者永久删掉我的项目吗？" data-en="Will organizing move my folders or permanently delete my projects?">收拢或归档会挪动原文件、或者永久删掉我的项目吗？</span>
-              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </button>
-            <div class="faq-collapse">
-              <div class="faq-inner">
-                <div class="faq-answer"
-                     data-zh="绝不会。扫描与分类全程不挪动原文件、不向项目目录写入任何隐藏文件；当你决定放下旧项目并点击瘦身或归档时，所有内容一律进入系统回收站（绝不 rm -rf），附带 JSONL 审计日志，随时可以一键放回原处。"
-                     data-en="Never. Scanning and categorizing leave your folders untouched with zero hidden files written. When you choose to slim or archive an old project, everything moves safely to the system Trash (never rm -rf) with a JSONL audit trail so you can restore anytime.">
-                  绝不会。扫描与分类全程不挪动原文件、不向项目目录写入任何隐藏文件；当你决定放下旧项目并点击瘦身或归档时，所有内容一律进入系统回收站（绝不 rm -rf），附带 JSONL 审计日志，随时可以一键放回原处。
-                </div>
-              </div>
-            </div>
-          </div>
+            <details class="faq-item">
+              <summary class="faq-q">
+                <span data-zh="断网能用吗？AI 总结会不会把 .env 里的密钥传出去？" data-en="Does it work offline, and are .env secrets safe from AI calls?">断网能用吗？AI 总结会不会把 .env 里的密钥传出去？</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <p class="faq-a" data-zh="可以完全断网使用。扫描、搜索、预览与归档不依赖网络；AI 摘要支持直连本机 Ollama 离线推理。即便接入 DeepSeek / Gemini / OpenAI 兼容接口，引擎也会硬跳过 .env* 与私钥文件，并对发送内容执行行级正则脱敏。" data-en="Yes. Scanning, search, preview, and Trash archiving require no network, and AI summaries run offline with Ollama. Even when using DeepSeek, Gemini, or OpenAI-compatible APIs, .env* and private keys are skipped and snippets are line-redacted before sending.">可以完全断网使用。扫描、搜索、预览与归档不依赖网络；AI 摘要支持直连本机 Ollama 离线推理。即便接入 DeepSeek / Gemini / OpenAI 兼容接口，引擎也会硬跳过 .env* 与私钥文件，并对发送内容执行行级正则脱敏。</p>
+            </details>
 
-          <div class="faq-item">
-            <button class="faq-trigger" type="button" aria-expanded="false">
-              <span data-zh="支持 Windows、Intel Mac 和英文界面吗？" data-en="Does it support Windows, Intel Macs, and an English app UI?">支持 Windows、Intel Mac 和英文界面吗？</span>
-              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </button>
-            <div class="faq-collapse">
-              <div class="faq-inner">
-                <div class="faq-answer"
-                     data-zh="ProjTidy 底层采用跨平台的 Tauri v2 + Rust 架构。当前 v0.1.0 预编译包首发覆盖 Apple Silicon Mac；Windows 支持、Intel Mac 双架构构建以及客户端完整多语言界面（i18n）都在公开路线图中推进，欢迎在 GitHub Discussions 留下你的环境需求。"
-                     data-en="ProjTidy is built on cross-platform Tauri v2 + Rust. Prebuilt v0.1.0 binaries launch on Apple Silicon macOS first; Windows installers, Intel Mac builds, and full in-app English localization (i18n) are actively on our public roadmap.">
-                  ProjTidy 底层采用跨平台的 Tauri v2 + Rust 架构。当前 v0.1.0 预编译包首发覆盖 Apple Silicon Mac；Windows 支持、Intel Mac 双架构构建以及客户端完整多语言界面（i18n）都在公开路线图中推进，欢迎在 GitHub Discussions 留下你的环境需求。
-                </div>
-              </div>
-            </div>
-          </div>
+            <details class="faq-item">
+              <summary class="faq-q">
+                <span data-zh="什么时候支持 Windows？" data-en="When is Windows support coming?">什么时候支持 Windows？</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <p class="faq-a" data-zh="v0.1.0 率先交付了 macOS（Apple Silicon）原生版；Windows 安装包与多语言界面正在 v0.2.0 规划推进中。项目基于跨平台 Tauri v2 + Rust 构建，欢迎在 GitHub 关注发布进展。" data-en="v0.1.0 ships a native macOS (Apple Silicon) build first. Windows installers and full multilingual UI are planned for v0.2.0 on the same cross-platform Tauri v2 + Rust core—follow progress on GitHub.">v0.1.0 率先交付了 macOS（Apple Silicon）原生版；Windows 安装包与多语言界面正在 v0.2.0 规划推进中。项目基于跨平台 Tauri v2 + Rust 构建，欢迎在 GitHub 关注发布进展。</p>
+            </details>
 
-          <div class="faq-item">
-            <button class="faq-trigger" type="button" aria-expanded="false">
-              <span data-zh="首次打开提示「已损坏」或「无法验证开发者」怎么办？" data-en="What if macOS says the app is damaged or from an unidentified developer?">首次打开提示「已损坏」或「无法验证开发者」怎么办？</span>
-              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </button>
-            <div class="faq-collapse">
-              <div class="faq-inner">
-                <div class="faq-answer"
-                     data-zh="当前开源初版 v0.1.0 使用 ad-hoc 签名，尚未购入 Apple 开发者公证。在终端执行一次 xattr -cr /Applications/ProjTidy.app 清除下载隔离标记后即可正常打开。"
-                     data-en="The initial v0.1.0 build uses ad-hoc signing without Apple notarization. Run xattr -cr /Applications/ProjTidy.app once in Terminal to clear the quarantine flag.">
-                  当前开源初版 v0.1.0 使用 ad-hoc 签名，尚未购入 Apple 开发者公证。在终端执行一次 xattr -cr /Applications/ProjTidy.app 清除下载隔离标记后即可正常打开。
-                </div>
-              </div>
-            </div>
+            <details class="faq-item">
+              <summary class="faq-q">
+                <span data-zh="清理临时依赖包后反悔了，怎么恢复？" data-en="What if I regret cleaning build artifacts later?">清理临时依赖包后反悔了，怎么恢复？</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <p class="faq-a" data-zh="直接去系统回收站放回原位，或按包管理器重新安装依赖即可。ProjTidy 全程绝不使用 rm -rf，并且会在检测到编辑器或终端正打开该项目时自动拦截清理。" data-en="Simply restore them from the system Trash or reinstall dependencies via your package manager. ProjTidy never executes rm -rf and automatically blocks cleanup when an active editor or terminal is detected.">直接去系统回收站放回原位，或按包管理器重新安装依赖即可。ProjTidy 全程绝不使用 rm -rf，并且会在检测到编辑器或终端正打开该项目时自动拦截清理。</p>
+            </details>
+
+            <details class="faq-item">
+              <summary class="faq-q">
+                <span data-zh="它和传统电脑垃圾清理软件有什么区别？" data-en="How is it different from traditional disk-cleaning utilities?">它和传统电脑垃圾清理软件有什么区别？</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <p class="faq-a" data-zh="传统清理软件只盯着磁盘占用，动辄诱导删除。ProjTidy 首先是 AI 造软件时代的本地项目大本营——核心价值是帮你「找得到、看得懂、接得上」；瘦身归档进回收站只是你明确决定放下旧项目时的顺带安全动作。" data-en="Traditional cleaners only chase free gigabytes. ProjTidy is first a calm local basecamp for AI-built software—built to help you find, understand, and resume projects, with Trash archiving only when you choose to retire one.">传统清理软件只盯着磁盘占用，动辄诱导删除。ProjTidy 首先是 AI 造软件时代的本地项目大本营——核心价值是帮你「找得到、看得懂、接得上」；瘦身归档进回收站只是你明确决定放下旧项目时的顺带安全动作。</p>
+            </details>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Closing CTA -->
-    <section class="cta-section">
-      <div class="container">
-        <div class="cta-card">
-          <h2 data-zh="造软件的事放心交给 AI，记住它们交给 ProjTidy。" data-en="Let AI build fast. Let ProjTidy remember everything.">造软件的事放心交给 AI，记住它们交给 ProjTidy。</h2>
-          <div class="hero-cta-row">
-            <a class="btn btn-primary" href="https://github.com/welkinlab/projtidy/releases/download/v0.1.0/ProjTidy_0.1.0_aarch64.dmg">
-              <span data-zh="下载 macOS 安装包（v0.1.0）" data-en="Download for macOS (v0.1.0)">下载 macOS 安装包（v0.1.0）</span>
-            </a>
-            <a class="btn btn-glass" href="https://github.com/welkinlab/projtidy" target="_blank" rel="noopener noreferrer">
-              <span data-zh="在 GitHub 点一颗 Star ↗" data-en="Star on GitHub ↗">在 GitHub 点一颗 Star ↗</span>
-            </a>
-          </div>
+    <!-- 7. Section 6: Quiet Closing CTA -->
+    <section class="closing-section">
+      <div class="container closing-inner">
+        <h2 class="closing-title" data-zh="造软件的事放心交给 AI，记住它们交给 ProjTidy。" data-en="Let AI build fast. Let ProjTidy remember everything.">造软件的事放心交给 AI，记住它们交给 ProjTidy。</h2>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/welkinlab/projtidy/releases/download/v0.1.0/ProjTidy_0.1.0_aarch64.dmg" data-zh="下载 v0.1.0 (.dmg)" data-en="Download v0.1.0 (.dmg)">下载 v0.1.0 (.dmg)</a>
+          <a class="btn btn-secondary btn-secondary-band" href="https://github.com/welkinlab/projtidy" target="_blank" rel="noopener noreferrer" data-zh="GitHub 源码 ↗" data-en="GitHub Source ↗">GitHub 源码 ↗</a>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- Minimal Independent Footer -->
+  <!-- Minimal Single-Line Footer -->
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <img class="footer-icon" src="./assets/projtidy-icon.png?v=2" alt="ProjTidy" width="22" height="22" />
-        <span>ProjTidy · MIT Open Source</span>
+        <img src="./assets/projtidy-icon.png?v=3" width="20" height="20" alt="ProjTidy" />
+        <span data-zh="ProjTidy · MIT Open Source" data-en="ProjTidy · MIT Open Source">ProjTidy · MIT Open Source</span>
       </div>
-      <div class="footer-links">
+      <nav class="footer-links" aria-label="Footer">
         <a href="https://github.com/welkinlab/projtidy" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/welkinlab/projtidy/releases" target="_blank" rel="noopener noreferrer">Releases</a>
         <a href="https://github.com/welkinlab/projtidy/issues" target="_blank" rel="noopener noreferrer">Issues</a>
         <a href="https://github.com/welkinlab/projtidy/discussions" target="_blank" rel="noopener noreferrer">Discussions</a>
         <a href="https://x.com/yucheng_ai" target="_blank" rel="noopener noreferrer">X (@yucheng_ai)</a>
-        <span class="footer-sep" aria-hidden="true">·</span>
-        <a href="https://welkinlab.github.io/" target="_blank" rel="noopener noreferrer"
-           data-zh="Built by 予成 · WelkinLab ↗" data-en="Built by Yucheng · WelkinLab ↗">Built by 予成 · WelkinLab ↗</a>
-      </div>
+        <a href="https://welkinlab.github.io/" target="_blank" rel="noopener noreferrer" data-zh="予成 · WelkinLab ↗" data-en="Yucheng · WelkinLab ↗">予成 · WelkinLab ↗</a>
+      </nav>
     </div>
   </footer>
 
-  <!-- Fullscreen HD Screenshot Lightbox -->
-  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="lightbox-caption">
-    <div class="lightbox-toolbar">
-      <span id="lightbox-caption">ProjTidy</span>
-      <button id="lightbox-close" class="lightbox-close" type="button" data-zh="关闭 (ESC)" data-en="Close (ESC)">关闭 (ESC)</button>
+  <!-- Minimal Full-Screen Lightbox for 5K Workbench -->
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Workbench full-screen preview" hidden>
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close preview">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M18 6 6 18M6 6l12 12" />
+      </svg>
+    </button>
+    <div class="lightbox-stage">
+      <img src="./assets/screenshots/workbench-light.png" alt="ProjTidy 5K Workbench" />
     </div>
-    <img id="lightbox-img" class="lightbox-img" src="./assets/screenshots/workbench-light.png" alt="ProjTidy full screen preview" />
   </div>
 </body>
 </html>
