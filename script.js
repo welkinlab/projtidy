@@ -3,16 +3,17 @@
   const LANG_KEY = "projtidy_lang";
 
   const TITLES = {
-    zh: "ProjTidy — macOS 原生代码项目资产管家与安全瘦身工作台",
-    en: "ProjTidy — Native macOS Code Project Asset Manager & Safe Disk Cleaner",
+    zh: "ProjTidy — AI 项目的本地大本营｜找得到、看得懂、接得上",
+    en: "ProjTidy — Local Basecamp for AI Projects | Find. Understand. Resume.",
   };
 
   const DESCRIPTIONS = {
-    zh: "把百个散落代码目录理成一座原生资产库：基于 Tauri v2 + Rust 打造（5.9 MB），提供高密度三栏视图、废纸篓级安全瘦身、AI 业务用途解析与 GitHub 云端同步。",
-    en: "Turn 100+ scattered local repos into one native workbench. Built with Tauri v2 & Rust in 5.9 MB with Trash-only cleanup, local-first AI summaries, and safe GitHub sync.",
+    zh: "面向 Vibe Coding 时代的 AI 项目本地大本营：不挪原文件一键收齐散落项目，离线 AI 大白话讲清功能与进度，标星一键续改，过时项目安全归档进系统回收站。",
+    en: "Stop feeling like a stranger to the apps you built with AI. Gather scattered folders without moving files, decode them with local AI, star to resume, or archive cleanly to Trash.",
   };
 
   let currentLang = "zh";
+  let currentStageTab = "video";
 
   function getSaved(key, fallback, allowed) {
     try {
@@ -57,11 +58,22 @@
     }
   }
 
+  function syncWindowCaption() {
+    const captionEl = document.getElementById("window-caption");
+    if (!captionEl) return;
+    const attr = `data-${currentStageTab}-${currentLang}`;
+    const value = captionEl.getAttribute(attr);
+    if (value !== null) {
+      captionEl.textContent = value;
+    }
+  }
+
   function syncLightboxCaption() {
     const captionEl = document.getElementById("window-caption");
     const lightboxCaption = document.getElementById("lightbox-caption");
     if (captionEl && lightboxCaption) {
-      lightboxCaption.textContent = captionEl.textContent;
+      const uiText = captionEl.getAttribute(`data-ui-${currentLang}`);
+      lightboxCaption.textContent = uiText || captionEl.textContent;
     }
   }
 
@@ -93,6 +105,7 @@
 
     const currentTheme = document.documentElement.getAttribute("data-theme") || "light";
     applyTheme(currentTheme);
+    syncWindowCaption();
     syncLightboxCaption();
     setSaved(LANG_KEY, lang);
   }
@@ -105,6 +118,48 @@
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
+  }
+
+  function initHeroStageTabs() {
+    const tabs = document.querySelectorAll(".stage-tab[data-stage-tab]");
+    const videoPanel = document.getElementById("stage-panel-video");
+    const uiPanel = document.getElementById("stage-panel-ui");
+    const videoEl = document.getElementById("hero-demo-video");
+    const durationPill = document.getElementById("video-duration-pill");
+    const inspectBtn = document.getElementById("inspect-btn");
+
+    if (!tabs.length || !videoPanel || !uiPanel) return;
+
+    function activateTab(tabName) {
+      currentStageTab = tabName;
+      const isVideo = tabName === "video";
+
+      tabs.forEach((t) => {
+        const active = t.getAttribute("data-stage-tab") === tabName;
+        t.setAttribute("aria-selected", active ? "true" : "false");
+      });
+
+      if (!isVideo && videoEl && !videoEl.paused) {
+        videoEl.pause();
+      }
+
+      videoPanel.hidden = !isVideo;
+      uiPanel.hidden = isVideo;
+
+      if (durationPill) durationPill.hidden = !isVideo;
+      if (inspectBtn) inspectBtn.hidden = isVideo;
+
+      syncWindowCaption();
+    }
+
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const target = tab.getAttribute("data-stage-tab");
+        if (target) activateTab(target);
+      });
+    });
+
+    activateTab("video");
   }
 
   function initLightbox() {
@@ -253,6 +308,7 @@
     const savedTheme = getSaved(THEME_KEY, "light", ["dark", "light"]);
     const savedLang = getSaved(LANG_KEY, "zh", ["zh", "en"]);
 
+    initHeroStageTabs();
     applyTheme(savedTheme);
     applyLang(savedLang);
 
