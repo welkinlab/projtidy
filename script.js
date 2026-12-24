@@ -16,17 +16,48 @@
     // Ignore storage access restrictions
   }
 
+  const reducedMotionQuery =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+  const prefersReducedMotion = () =>
+    Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+
   const langToggle = document.getElementById("lang-toggle");
   const copyBtn = document.getElementById("copy-xattr-btn");
+  const mainEl = document.querySelector("main");
+  const navEl = document.querySelector(".site-nav");
   let copyTimer = null;
 
-  function applyLanguage(lang) {
+  function triggerLangMicroFade() {
+    if (prefersReducedMotion()) return;
+    [mainEl, navEl].forEach((el) => {
+      if (!el) return;
+      el.classList.remove("is-lang-fading");
+      void el.offsetWidth;
+      el.classList.add("is-lang-fading");
+    });
+  }
+
+  [mainEl, navEl].forEach((el) => {
+    if (!el) return;
+    el.addEventListener("animationend", () => {
+      el.classList.remove("is-lang-fading");
+    });
+  });
+
+  function applyLanguage(lang, options = {}) {
+    const animate = Boolean(options.animate);
     currentLang = lang === "en" ? "en" : "zh";
     document.documentElement.lang = currentLang === "en" ? "en" : "zh-CN";
     document.title = TITLES[currentLang];
 
     const nodes = document.querySelectorAll("[data-zh][data-en]");
     nodes.forEach((el) => {
+      if (el === copyBtn && copyBtn.classList.contains("is-copied")) {
+        el.textContent = currentLang === "en" ? "Copied" : "已复制";
+        return;
+      }
       const value = el.getAttribute(currentLang === "en" ? "data-en" : "data-zh");
       if (value !== null) {
         el.textContent = value;
@@ -41,6 +72,10 @@
       );
     }
 
+    if (animate) {
+      triggerLangMicroFade();
+    }
+
     try {
       window.localStorage.setItem("projtidy_lang", currentLang);
     } catch {
@@ -50,8 +85,104 @@
 
   if (langToggle) {
     langToggle.addEventListener("click", () => {
-      applyLanguage(currentLang === "zh" ? "en" : "zh");
+      applyLanguage(currentLang === "zh" ? "en" : "zh", { animate: true });
     });
+  }
+
+  // Navbar Scrolled Elevation Polish
+  const siteHeader = document.querySelector(".site-header");
+  if (siteHeader) {
+    let headerTicking = false;
+    const syncHeaderScroll = () => {
+      headerTicking = false;
+      siteHeader.classList.toggle("is-scrolled", window.scrollY > 8);
+    };
+    const onHeaderScroll = () => {
+      if (!headerTicking) {
+        headerTicking = true;
+        window.requestAnimationFrame(syncHeaderScroll);
+      }
+    };
+    syncHeaderScroll();
+    window.addEventListener("scroll", onHeaderScroll, { passive: true });
+  }
+
+  // Progressive Scroll-Triggered Crisp Reveals (Once-Only)
+  const revealNodes = Array.from(document.querySelectorAll("[data-reveal]"));
+  if (
+    revealNodes.length > 0 &&
+    typeof window.IntersectionObserver === "function" &&
+    !prefersReducedMotion()
+  ) {
+    document.documentElement.classList.add("js-motion");
+
+    const markRevealDone = (el) => {
+      if (el.classList.contains("is-reveal-done")) return;
+      const computed = window.getComputedStyle(el);
+      const delayMs = parseFloat(computed.transitionDelay) * 1000 || 0;
+      const settleMs = Math.max(600, Math.round(delayMs + 600));
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        el.classList.add("is-reveal-done");
+      };
+      el.addEventListener(
+        "transitionend",
+        (ev) => {
+          if (ev.target === el && ev.propertyName === "opacity") {
+            finish();
+          }
+        },
+        { once: true }
+      );
+      window.setTimeout(finish, settleMs);
+    };
+
+    const revealElement = (el, immediate = false) => {
+      if (el.classList.contains("is-revealed")) return;
+      if (immediate) {
+        el.classList.add("is-revealed", "is-reveal-done");
+        return;
+      }
+      el.classList.add("is-revealed");
+      markRevealDone(el);
+    };
+
+    const revealObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            revealElement(entry.target, false);
+            revealObserver.unobserve(entry.target);
+          }
+        });
+      },
+      {
+        threshold: 0.08,
+        rootMargin: "0px 0px -32px 0px",
+      }
+    );
+
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    revealNodes.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      // Immediately reveal elements already above or well inside initial viewport
+      if (rect.top < vh * 0.92) {
+        revealElement(el, rect.bottom <= 0);
+      } else {
+        revealObserver.observe(el);
+      }
+    });
+
+    if (reducedMotionQuery && typeof reducedMotionQuery.addEventListener === "function") {
+      reducedMotionQuery.addEventListener("change", (ev) => {
+        if (ev.matches) {
+          revealNodes.forEach((el) => revealElement(el, true));
+          revealObserver.disconnect();
+        }
+      });
+    }
   }
 
   // 1-Minute Film Staged Preloading & Overlay Controls
@@ -270,23 +401,64 @@
     });
   }
 
-  // Workbench Lightbox
+  // Workbench Lightbox (Smooth Backdrop Fade + Scale)
   const workbenchTrigger = document.getElementById("workbench-trigger");
   const lightbox = document.getElementById("lightbox");
   const lightboxClose = document.getElementById("lightbox-close");
+  let lightboxCloseTimer = null;
 
   function openLightbox() {
     if (!lightbox) return;
+    if (lightboxCloseTimer) {
+      window.clearTimeout(lightboxCloseTimer);
+      lightboxCloseTimer = null;
+    }
     lightbox.hidden = false;
     document.body.classList.add("lightbox-open");
+    if (prefersReducedMotion()) {
+      lightbox.classList.add("is-open");
+    } else {
+      void lightbox.offsetWidth;
+      lightbox.classList.add("is-open");
+    }
     if (lightboxClose) lightboxClose.focus();
   }
 
   function closeLightbox() {
     if (!lightbox || lightbox.hidden) return;
-    lightbox.hidden = true;
+    if (lightboxCloseTimer) {
+      window.clearTimeout(lightboxCloseTimer);
+      lightboxCloseTimer = null;
+    }
+    lightbox.classList.remove("is-open");
     document.body.classList.remove("lightbox-open");
     if (workbenchTrigger) workbenchTrigger.focus();
+
+    if (prefersReducedMotion()) {
+      lightbox.hidden = true;
+      return;
+    }
+
+    const finishClose = () => {
+      if (lightboxCloseTimer) {
+        window.clearTimeout(lightboxCloseTimer);
+        lightboxCloseTimer = null;
+      }
+      if (!lightbox.classList.contains("is-open")) {
+        lightbox.hidden = true;
+      }
+    };
+
+    lightbox.addEventListener(
+      "transitionend",
+      (ev) => {
+        if (ev.target === lightbox && ev.propertyName === "opacity") {
+          finishClose();
+        }
+      },
+      { once: true }
+    );
+    lightboxCloseTimer = window.setTimeout(finishClose, 320);
   }
 
   if (workbenchTrigger && lightbox) {
@@ -305,6 +477,72 @@
       }
     });
   }
+
+  // Smooth FAQ Accordion Expand / Collapse
+  const faqItems = document.querySelectorAll(".faq-item");
+  faqItems.forEach((item) => {
+    const summary = item.querySelector(".faq-q");
+    const body = item.querySelector(".faq-body");
+    if (!summary || !body || typeof body.animate !== "function") return;
+
+    let currentAnim = null;
+
+    summary.addEventListener("click", (event) => {
+      if (prefersReducedMotion()) return;
+      event.preventDefault();
+
+      if (currentAnim) {
+        currentAnim.cancel();
+        currentAnim = null;
+      }
+
+      const isCurrentlyOpen = item.open && !item.classList.contains("is-closing");
+
+      if (!isCurrentlyOpen) {
+        item.classList.remove("is-closing");
+        item.open = true;
+        const targetHeight = body.scrollHeight;
+        currentAnim = body.animate(
+          [
+            { height: "0px", opacity: 0, transform: "translateY(-4px)" },
+            { height: `${targetHeight}px`, opacity: 1, transform: "translateY(0)" },
+          ],
+          {
+            duration: 280,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          }
+        );
+        currentAnim.onfinish = () => {
+          currentAnim = null;
+        };
+        currentAnim.oncancel = () => {
+          currentAnim = null;
+        };
+      } else {
+        item.classList.add("is-closing");
+        const startHeight = body.scrollHeight;
+        currentAnim = body.animate(
+          [
+            { height: `${startHeight}px`, opacity: 1, transform: "translateY(0)" },
+            { height: "0px", opacity: 0, transform: "translateY(-4px)" },
+          ],
+          {
+            duration: 220,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          }
+        );
+        currentAnim.onfinish = () => {
+          item.open = false;
+          item.classList.remove("is-closing");
+          currentAnim = null;
+        };
+        currentAnim.oncancel = () => {
+          item.classList.remove("is-closing");
+          currentAnim = null;
+        };
+      }
+    });
+  });
 
   // One-Click Terminal Command Copy
   if (copyBtn) {
@@ -339,8 +577,10 @@
 
       if (copied) {
         if (copyTimer) window.clearTimeout(copyTimer);
+        copyBtn.classList.add("is-copied");
         copyBtn.textContent = currentLang === "en" ? "Copied" : "已复制";
         copyTimer = window.setTimeout(() => {
+          copyBtn.classList.remove("is-copied");
           copyBtn.textContent = copyBtn.getAttribute(currentLang === "en" ? "data-en" : "data-zh") || "Copy";
         }, 1800);
       }
