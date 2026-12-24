@@ -491,6 +491,32 @@ summary:focus-visible {
   pointer-events: none;
 }
 
+.film-play-overlay.is-loading {
+  padding-left: 0;
+  pointer-events: none;
+}
+
+.film-play-overlay.is-loading svg {
+  opacity: 0;
+}
+
+.film-play-overlay.is-loading::after {
+  content: "";
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  border-top-color: #ffffff;
+  animation: film-spin 0.75s linear infinite;
+}
+
+@keyframes film-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* ==========================================================================
    4. Section 3: Capabilities — Architectural Hairline 2×2 Grid
    ========================================================================== */
