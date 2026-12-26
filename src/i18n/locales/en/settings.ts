@@ -5,7 +5,7 @@ const settings = {
       desc: 'Configure local or cloud model services, or analyze offline via redacted JSON.',
     },
     github: {
-      label: 'GitHub & ownership',
+      label: 'GitHub & owners',
       desc: 'Distinguish my projects, my forks, and third-party repos, and verify upstream relationships on demand.',
     },
     scan: {
@@ -73,7 +73,7 @@ const settings = {
     keyNote:
       'Save configuration first, then save or clear the key separately. Keys are stored in secrets.json (mode 0600), never in config.json, and no system password is required.',
     testConnection: 'Test connection',
-    testNote: 'Sends a virtual test request to the current model.',
+    testNote: 'Sends a lightweight test request to the current model.',
     keyCleared: 'API key cleared',
     keySaved: 'API key saved to local private file',
     keyUnsure: 'Could not confirm whether the API key was saved',

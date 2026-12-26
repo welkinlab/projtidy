@@ -219,10 +219,10 @@ describe('localized formatters', () => {
 
   it('uses i18next plural rules for English and Chinese counts', async () => {
     expect(i18n.t('projects:workspace.cleanConfirmTitle', { count: 1 })).toBe(
-      'Slim down 1 project now?',
+      'Clean 1 project now?',
     )
     expect(i18n.t('projects:workspace.cleanConfirmTitle', { count: 2 })).toBe(
-      'Slim down 2 projects now?',
+      'Clean 2 projects now?',
     )
     await setLocale('zh-CN')
     expect(i18n.t('projects:workspace.cleanConfirmTitle', { count: 1 })).toBe(

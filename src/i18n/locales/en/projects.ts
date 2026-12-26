@@ -162,7 +162,7 @@ const projects = {
       batchTags: 'Add tags in bulk',
       briefs: 'Briefs',
       exportBriefs: 'Export briefs',
-      bulkClean: 'Bulk slim down',
+      bulkClean: 'Bulk clean',
       bulkCleanTitle:
         'Clean build artifacts for selected projects and move them to Trash',
       bulkCleanEmpty: 'Selected projects have no cleanable artifacts',
@@ -260,8 +260,8 @@ const projects = {
     openTerminal: 'Open in Terminal',
     copyPath: 'Copy path',
     copiedPath: 'Project path copied',
-    bulkClean: 'Bulk slim down',
-    cleanNow: 'Slim down now',
+    bulkClean: 'Bulk clean',
+    cleanNow: 'Clean now',
     bulkArchive: 'Archive in bulk ({{count}})',
     archive: 'Archive project…',
     trashMany: 'Move to Trash ({{count}})…',
@@ -295,16 +295,16 @@ const projects = {
     queueAdded_other: 'Added {{count}} items to the queue (not executed yet)',
     noCleanable: 'No build artifacts to clean',
     cleanPartial:
-      'Slim down partially complete · cleaned {{count}} artifacts, freed {{size}}. Check the activity log.',
+      'Cleanup partially complete · cleaned {{count}} artifacts, freed {{size}}. Check the activity log.',
     cleanDone:
-      'Slim down complete · cleaned {{count}} artifacts, freed {{size}} (moved to Trash)',
-    cleanConfirmTitle_one: 'Slim down {{count}} project now?',
-    cleanConfirmTitle_other: 'Slim down {{count}} projects now?',
+      'Cleanup complete · cleaned {{count}} artifacts, freed {{size}} (moved to Trash)',
+    cleanConfirmTitle_one: 'Clean {{count}} project now?',
+    cleanConfirmTitle_other: 'Clean {{count}} projects now?',
     cleanConfirmDetail_one:
       'Move {{dirs}} build/dependency artifact folder (estimated {{size}}) to the macOS Trash. Source code is not modified; restore from Finder Trash or reinstall dependencies if needed.',
     cleanConfirmDetail_other:
       'Move {{dirs}} build/dependency artifact folders (estimated {{size}}) to the macOS Trash. Source code is not modified; restore from Finder Trash or reinstall dependencies if needed.',
-    cleanConfirmLabel: 'Slim down now',
+    cleanConfirmLabel: 'Clean now',
     saveModelFirst: 'Save or discard model settings first.',
     apiKeyMissingTitle: '{{provider}} API key is not configured',
     apiKeyMissingGithub: 'Connect a model in Settings to analyze GitHub READMEs.',

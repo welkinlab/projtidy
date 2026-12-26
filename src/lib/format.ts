@@ -289,11 +289,11 @@ export function syncSummary(diff: GithubSyncDiff): string {
         behind: diff.behindCount,
       })
     case 'behind':
-      return tr('github:syncSummary.behind', { behind: diff.behindCount })
+      return tr('github:syncSummary.behind', { count: diff.behindCount })
     case 'ahead': {
       const base = diff.upstream
-        ? tr('github:syncSummary.ahead', { branch, ahead: diff.aheadCount })
-        : tr('github:syncSummary.aheadNoUpstream', { branch, ahead: diff.aheadCount })
+        ? tr('github:syncSummary.ahead', { branch, count: diff.aheadCount })
+        : tr('github:syncSummary.aheadNoUpstream', { branch, count: diff.aheadCount })
       return worktreeChanges > 0
         ? base + tr('github:syncSummary.aheadDirtySuffix', { count: worktreeChanges })
         : base

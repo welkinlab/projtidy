@@ -21,16 +21,23 @@ const github = {
     detached_head: 'Detached HEAD; switch to a branch before pushing',
     error: 'Invalid branch name; cannot push safely: {{error}}',
     diverged: 'Local and cloud have diverged ({{ahead}} ahead / {{behind}} behind). Merge or rebase in the terminal first.',
-    behind: 'Local is {{behind}} commits behind cloud; pull first.',
-    ahead: 'Local {{branch}} is {{ahead}} commits ahead of cloud and ready to push',
-    aheadNoUpstream:
-      'Local branch {{branch}} is not on cloud yet ({{ahead}} commits); pushing will set upstream tracking',
-    aheadDirtySuffix: ' · {{count}} uncommitted changes in the worktree',
+    behind_one: 'Local is {{count}} commit behind cloud; pull first.',
+    behind_other: 'Local is {{count}} commits behind cloud; pull first.',
+    ahead_one: 'Local {{branch}} is {{count}} commit ahead of cloud and ready to push',
+    ahead_other: 'Local {{branch}} is {{count}} commits ahead of cloud and ready to push',
+    aheadNoUpstream_one:
+      'Local branch {{branch}} is not on cloud yet ({{count}} commit); pushing will set upstream tracking',
+    aheadNoUpstream_other:
+      'Local branch {{branch}} is not on cloud yet ({{count}} commits); pushing will set upstream tracking',
+    aheadDirtySuffix_one: ' · {{count}} uncommitted change in the worktree',
+    aheadDirtySuffix_other: ' · {{count}} uncommitted changes in the worktree',
     noUpstreamNoCommits: 'Current branch {{branch}} has no commits yet',
     noUpstream: 'Current branch {{branch}} has no upstream tracking branch',
     remoteNewer:
       'Cloud was pushed after the latest local commit. Click “Check remote” to confirm new commits.',
-    dirty_only:
+    dirty_only_one:
+      'Committed code matches cloud, but the worktree has {{count}} uncommitted change (commit before pushing)',
+    dirty_only_other:
       'Committed code matches cloud, but the worktree has {{count}} uncommitted changes (commit before pushing)',
     synced: 'Local {{branch}} is fully in sync with cloud and the worktree is clean',
   },
@@ -114,7 +121,7 @@ const github = {
     removeTag: 'Remove tag {{tag}}',
     tagRemoved: 'Tag removed',
     tagRemovedNamed: 'Removed tag #{{tag}}',
-    addTagPlaceholder: 'Add a tag, Enter to confirm',
+    addTagPlaceholder: 'Add tag, press Enter',
     addTagAria: 'Add repo tag',
     common: 'Common',
     note: 'Notes',
@@ -253,7 +260,7 @@ const github = {
     batchClassify: 'Change category in bulk…',
     classified_one: 'Classified {{count}} repo as {{label}}',
     classified_other: 'Classified {{count}} repos as {{label}}',
-    addTagPlaceholder: 'Add tags in bulk, Enter to confirm',
+    addTagPlaceholder: 'Add tags, press Enter',
     addTagAria: 'Add tags in bulk',
     common: 'Common',
     aiAnalyzeCount: 'AI analyze ({{count}})',
