@@ -1,52 +1,75 @@
 WEBVTT
 
-00:00.000 --> 00:03.600
-Building an app with AI is faster than ordering takeout now.
+1
+00:00:00.400 --> 00:00:03.553
+Building an app with AI is faster than ordering takeout.
 
-00:03.600 --> 00:06.500
-A spark of inspiration, and it's running in ten minutes.
+2
+00:00:03.673 --> 00:00:07.667
+Ten minutes, drop it on your desktop—
+honestly, you feel like a product genius.
 
-00:06.500 --> 00:11.000
-You toss it into Desktop or Downloads, feeling like a product genius.
+3
+00:00:10.800 --> 00:00:15.300
+Two months later? Two dozen folders sitting on your disk,
+and you recognize zero.
 
-00:11.000 --> 00:15.500
-Two months later, twenty folders sit on your disk—and you recognize none of them.
+4
+00:00:16.133 --> 00:00:20.400
+Click inside—walls of config files and alien code.
+Close it. Never again.
 
-00:15.500 --> 00:20.000
-You open one, stare at a wall of cryptic code, and close it right back up.
+5
+00:00:20.733 --> 00:00:23.167
+Search what it actually does? Zero results.
 
-00:20.000 --> 00:23.000
-Search by what it does? Zero results.
+6
+00:00:24.133 --> 00:00:26.667
+What was this? How far did I get?
 
-00:23.000 --> 00:27.500
-What was this for? How far did I get? Should I keep it?
+7
+00:00:27.533 --> 00:00:30.700
+Look—your memory isn't broken.
+Folders just don't speak human.
 
-00:27.500 --> 00:31.000
-It's not your memory—folders just don't speak human.
+8
+00:00:31.367 --> 00:00:34.274
+Meet ProjTidy—a local basecamp for AI projects.
 
-00:31.000 --> 00:37.500
-Open ProjTidy, your local basecamp for AI projects. No moving files—scattered half-built apps line up in a second.
+9
+00:00:34.359 --> 00:00:38.033
+Zero files moved. Every scattered folder lined up in one second.
 
-00:37.500 --> 00:42.000
-Click any randomly named folder and read what it does in plain language.
+10
+00:00:38.467 --> 00:00:45.499
+Click any cryptic folder, and it translates it into plain English:
+Side-Hustle ROI Calculator—charts done, just needs an export button.
 
-00:42.000 --> 00:46.500
-"Side-project ROI calculator—charts are done, just missing an export button."
+11
+00:00:45.590 --> 00:00:48.367
+Runs offline with Ollama. Never touches your secrets.
 
-00:46.500 --> 00:50.000
-Runs offline locally, never touching your secrets. Star what you want to keep—
+12
+00:00:48.867 --> 00:00:52.000
+Still building it? Star it, and jump straight back into your IDE.
 
-00:50.000 --> 00:53.500
-and launch your favorite IDE with one click to pick up where you left off.
+13
+00:00:52.533 --> 00:00:57.829
+Done with last quarter's prize wheel?
+Archive it cleanly—heavy caches go to Trash, never rm -rf.
 
-00:53.500 --> 00:57.500
-Done with last quarter's promo wheel? Archive it cleanly—build caches go straight to Trash.
+14
+00:00:57.917 --> 00:00:59.367
+Change your mind? Pull it right back.
 
-00:57.500 --> 01:00.500
-Change your mind later? Restore it right back.
+15
+00:00:59.800 --> 00:01:02.351
+Let AI build the apps. Let ProjTidy remember them.
 
-01:00.500 --> 01:04.500
-Let AI handle the building. Let ProjTidy do the remembering.
+16
+00:01:02.459 --> 00:01:04.433
+Stop acting like strangers with your own work.
 
-01:04.500 --> 01:09.000
-Stop feeling like a stranger to your own apps. Find. Understand. Resume.
+17
+00:01:04.833 --> 00:01:08.067
+ProjTidy. Find it. Understand it. Pick it right back up.

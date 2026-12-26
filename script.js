@@ -74,7 +74,10 @@
   const navEl = document.querySelector(".site-nav");
   const filmPlayer = document.getElementById("film-player");
   const filmTrackEn = document.getElementById("film-track-en");
+  const filmOverlay = document.getElementById("film-play-overlay");
   let copyTimer = null;
+  let resetFilmPreloadForNewSource = null;
+  let scheduleFilmPreload = null;
 
   function triggerLangMicroFade() {
     if (prefersReducedMotion()) return;
@@ -93,30 +96,22 @@
     });
   });
 
-  function syncSubtitleTrack(lang) {
+  function syncSubtitleTrack() {
     if (!filmPlayer) return;
-    const wantEnTrack = lang === "en";
 
     if (filmTrackEn) {
-      if (wantEnTrack) {
-        filmTrackEn.setAttribute("default", "");
-      } else {
-        filmTrackEn.removeAttribute("default");
-      }
+      filmTrackEn.removeAttribute("default");
     }
 
     const applyMode = () => {
       try {
         if (filmTrackEn && filmTrackEn.track) {
-          filmTrackEn.track.mode = wantEnTrack ? "showing" : "disabled";
+          filmTrackEn.track.mode = "disabled";
         }
         const tracks = filmPlayer.textTracks;
         if (tracks && tracks.length > 0) {
           for (let i = 0; i < tracks.length; i += 1) {
-            const track = tracks[i];
-            if (!track.language || track.language.startsWith("en")) {
-              track.mode = wantEnTrack ? "showing" : "disabled";
-            }
+            tracks[i].mode = "disabled";
           }
         }
       } catch {
@@ -131,6 +126,47 @@
     if (filmTrackEn) {
       filmTrackEn.addEventListener("load", applyMode, { once: true });
     }
+  }
+
+  function syncFilmMedia(lang) {
+    if (!filmPlayer) return;
+
+    const targetPoster = filmPlayer.getAttribute(
+      lang === "en" ? "data-poster-en" : "data-poster-zh"
+    );
+    if (targetPoster && filmPlayer.getAttribute("poster") !== targetPoster) {
+      filmPlayer.poster = targetPoster;
+    }
+
+    const sourceEl = filmPlayer.querySelector("source");
+    const targetSrc = filmPlayer.getAttribute(
+      lang === "en" ? "data-src-en" : "data-src-zh"
+    );
+
+    if (sourceEl && targetSrc && sourceEl.getAttribute("src") !== targetSrc) {
+      if (!filmPlayer.paused) {
+        filmPlayer.pause();
+      }
+      if (typeof resetFilmPreloadForNewSource === "function") {
+        resetFilmPreloadForNewSource();
+      }
+      sourceEl.setAttribute("src", targetSrc);
+      filmPlayer.removeAttribute("src");
+      try {
+        filmPlayer.currentTime = 0;
+      } catch {
+        // Ignore currentTime reset before metadata is loaded
+      }
+      if (filmOverlay) {
+        filmOverlay.classList.remove("is-loading", "is-hidden");
+      }
+      filmPlayer.load();
+      if (typeof scheduleFilmPreload === "function") {
+        scheduleFilmPreload();
+      }
+    }
+
+    syncSubtitleTrack();
   }
 
   function applyLanguage(lang, options = {}) {
@@ -152,7 +188,9 @@
       }
     });
 
-    const localizedImages = document.querySelectorAll("[data-src-en][data-src-zh]");
+    const localizedImages = document.querySelectorAll(
+      "img[data-src-en][data-src-zh]"
+    );
     localizedImages.forEach((img) => {
       const nextSrc = img.getAttribute(
         currentLang === "en" ? "data-src-en" : "data-src-zh"
@@ -180,7 +218,7 @@
       }
     });
 
-    syncSubtitleTrack(currentLang);
+    syncFilmMedia(currentLang);
 
     if (langToggle) {
       langToggle.textContent = currentLang === "en" ? "中文" : "EN";
@@ -309,16 +347,14 @@
   }
 
   // 1-Minute Film Staged Preloading & Overlay Controls
-  const filmOverlay = document.getElementById("film-play-overlay");
-
   if (filmPlayer && filmOverlay) {
     const sourceEl = filmPlayer.querySelector("source");
-    const originalVideoSrc = sourceEl
-      ? sourceEl.getAttribute("src")
-      : filmPlayer.getAttribute("src");
+    const getActiveVideoSrc = () =>
+      sourceEl ? sourceEl.getAttribute("src") : filmPlayer.getAttribute("src");
     const filmSection = document.getElementById("film");
 
     let preloadState = "idle"; // idle | loading | ready | aborted | failed
+    let preloadTargetSrc = null;
     let preloadController = null;
     let blobUrl = null;
     let userPlayRequested = false;
@@ -360,14 +396,32 @@
       }
     };
 
+    resetFilmPreloadForNewSource = () => {
+      abortBackgroundPreload();
+      userPlayRequested = false;
+      preloadState = "idle";
+      preloadTargetSrc = null;
+      if (blobUrl) {
+        const oldUrl = blobUrl;
+        blobUrl = null;
+        window.setTimeout(() => URL.revokeObjectURL(oldUrl), 0);
+      }
+      filmPlayer.preload = "metadata";
+    };
+
     const fallbackToNativePreload = () => {
       if (filmPlayer.preload !== "auto") {
         filmPlayer.preload = "auto";
       }
     };
 
-    const swapToBlobIfIdle = (url) => {
-      if (!filmPlayer.paused || filmPlayer.currentTime > 0 || userPlayRequested) {
+    const swapToBlobIfIdle = (url, expectedSrc) => {
+      if (
+        !filmPlayer.paused ||
+        filmPlayer.currentTime > 0 ||
+        userPlayRequested ||
+        getActiveVideoSrc() !== expectedSrc
+      ) {
         URL.revokeObjectURL(url);
         return;
       }
@@ -376,11 +430,12 @@
       filmPlayer.preload = "auto";
       filmPlayer.src = blobUrl;
       filmPlayer.load();
-      syncSubtitleTrack(currentLang);
+      syncSubtitleTrack();
     };
 
     const startVideoPreload = () => {
-      if (preloadState !== "idle" || !originalVideoSrc) return;
+      const activeVideoSrc = getActiveVideoSrc();
+      if (preloadState !== "idle" || !activeVideoSrc) return;
       if (!filmPlayer.paused || filmPlayer.currentTime > 0 || userPlayRequested) {
         return;
       }
@@ -397,11 +452,13 @@
       }
 
       preloadState = "loading";
+      preloadTargetSrc = activeVideoSrc;
+      const requestedSrc = activeVideoSrc;
       preloadController =
         typeof AbortController === "function" ? new AbortController() : null;
 
       window
-        .fetch(originalVideoSrc, {
+        .fetch(requestedSrc, {
           signal: preloadController ? preloadController.signal : undefined,
           credentials: "same-origin",
         })
@@ -412,34 +469,44 @@
           return response.blob();
         })
         .then((rawBlob) => {
-          if (preloadState !== "loading") return;
+          if (
+            preloadState !== "loading" ||
+            preloadTargetSrc !== requestedSrc ||
+            getActiveVideoSrc() !== requestedSrc
+          ) {
+            return;
+          }
           preloadState = "ready";
           preloadController = null;
           const typedBlob =
             rawBlob.type === "video/mp4"
               ? rawBlob
               : new Blob([rawBlob], { type: "video/mp4" });
-          swapToBlobIfIdle(URL.createObjectURL(typedBlob));
+          swapToBlobIfIdle(URL.createObjectURL(typedBlob), requestedSrc);
         })
         .catch((err) => {
-          preloadController = null;
+          if (preloadTargetSrc === requestedSrc) {
+            preloadController = null;
+          }
           if (err && err.name === "AbortError") {
             return;
           }
-          preloadState = "failed";
-          fallbackToNativePreload();
+          if (preloadTargetSrc === requestedSrc) {
+            preloadState = "failed";
+            fallbackToNativePreload();
+          }
         });
     };
 
     // Defensive fallback if any browser fails to decode a blob: video source
     filmPlayer.addEventListener("error", () => {
-      if (blobUrl && filmPlayer.src === blobUrl && originalVideoSrc) {
+      if (blobUrl && filmPlayer.src === blobUrl && getActiveVideoSrc()) {
         const failedUrl = blobUrl;
         blobUrl = null;
         filmPlayer.removeAttribute("src");
         filmPlayer.preload = "auto";
         filmPlayer.load();
-        syncSubtitleTrack(currentLang);
+        syncSubtitleTrack();
         URL.revokeObjectURL(failedUrl);
       }
     });
@@ -450,6 +517,11 @@
         window.requestIdleCallback(startVideoPreload, { timeout: 1500 });
       } else {
         window.setTimeout(startVideoPreload, 400);
+      }
+    };
+    scheduleFilmPreload = () => {
+      if (document.readyState === "complete") {
+        scheduleIdlePreload();
       }
     };
 
@@ -476,9 +548,9 @@
     // Stage 3: Start immediately on intent signals (hover/focus/click "#film" links)
     const filmAnchors = document.querySelectorAll('a[href="#film"]');
     filmAnchors.forEach((anchor) => {
-      anchor.addEventListener("pointerenter", startVideoPreload, { once: true });
-      anchor.addEventListener("focus", startVideoPreload, { once: true });
-      anchor.addEventListener("click", startVideoPreload, { once: true });
+      anchor.addEventListener("pointerenter", startVideoPreload);
+      anchor.addEventListener("focus", startVideoPreload);
+      anchor.addEventListener("click", startVideoPreload);
     });
 
     // If user starts playback or seeks before background preload completes,
@@ -489,7 +561,6 @@
       if (!blobUrl) {
         fallbackToNativePreload();
       }
-      syncSubtitleTrack(currentLang);
       syncOverlay();
     };
 
