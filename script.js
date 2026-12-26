@@ -6,6 +6,19 @@
     en: "ProjTidy — Local Basecamp for AI Projects | Find. Understand. Resume.",
   };
 
+  const AGENT_PROMPTS = {
+    en: `Install ProjTidy (https://github.com/welkinlab/projtidy) on my Mac:
+1. Check my macOS architecture (arm64 -> aarch64, x86_64 -> x64). If not macOS, stop and let me know.
+2. Query the latest GitHub Release (welkinlab/projtidy). If a matching .dmg exists, download it with SHA256SUMS.txt to a temp folder, verify the SHA-256 checksum first, mount the DMG, copy ProjTidy.app to /Applications, detach the DMG, and clear the ad-hoc Gatekeeper quarantine flag with \`xattr -cr /Applications/ProjTidy.app\`.
+3. If no prebuilt .dmg matches my Mac architecture yet, ask if I want to build locally from source (\`git clone\`, \`pnpm install\`, \`pnpm tauri build --bundles app\`) and install to /Applications.
+4. Clean up temp files, verify ProjTidy.app is installed, and launch it.`,
+    zh: `请帮我在本机 Mac 上安装 ProjTidy（https://github.com/welkinlab/projtidy）：
+1. 先检查当前系统与芯片架构（macOS arm64 对应 aarch64，x86_64 对应 x64）；若非 macOS 则停止并告知我。
+2. 查询 welkinlab/projtidy 的最新 GitHub Release：若有对应架构的 .dmg，将其与 SHA256SUMS.txt 下载到临时目录，先完成 SHA-256 校验，再挂载 DMG 并将 ProjTidy.app 复制到 /Applications，卸载镜像后执行 \`xattr -cr /Applications/ProjTidy.app\` 清除开源自签名隔离属性。
+3. 若当前 Release 暂无匹配我本机架构的预编译 DMG，先询问我是否改为本地源码编译安装（git clone + pnpm install + pnpm tauri build --bundles app）。
+4. 清理临时文件，确认安装完成后帮我启动 ProjTidy。`,
+  };
+
   const defaultDocLang =
     document.documentElement.dataset.defaultLang === "zh" ? "zh" : "en";
 
@@ -70,12 +83,15 @@
 
   const langToggle = document.getElementById("lang-toggle");
   const copyBtn = document.getElementById("copy-xattr-btn");
+  const copyAgentPromptBtn = document.getElementById("copy-agent-prompt-btn");
+  const agentInstallPrompt = document.getElementById("agent-install-prompt");
   const mainEl = document.querySelector("main");
   const navEl = document.querySelector(".site-nav");
   const filmPlayer = document.getElementById("film-player");
   const filmTrackEn = document.getElementById("film-track-en");
   const filmOverlay = document.getElementById("film-play-overlay");
   let copyTimer = null;
+  let agentPromptCopyTimer = null;
   let resetFilmPreloadForNewSource = null;
   let scheduleFilmPreload = null;
 
@@ -178,7 +194,11 @@
 
     const nodes = document.querySelectorAll("[data-zh][data-en]");
     nodes.forEach((el) => {
-      if (el === copyBtn && copyBtn.classList.contains("is-copied")) {
+      if (
+        (el === copyBtn && copyBtn.classList.contains("is-copied")) ||
+        (el === copyAgentPromptBtn &&
+          copyAgentPromptBtn.classList.contains("is-copied"))
+      ) {
         el.textContent = currentLang === "en" ? "Copied" : "已复制";
         return;
       }
@@ -187,6 +207,11 @@
         el.textContent = value;
       }
     });
+
+    if (agentInstallPrompt) {
+      const codeEl = agentInstallPrompt.querySelector("code") || agentInstallPrompt;
+      codeEl.textContent = AGENT_PROMPTS[currentLang];
+    }
 
     const localizedImages = document.querySelectorAll(
       "img[data-src-en][data-src-zh]"
@@ -740,36 +765,47 @@
     });
   });
 
+  async function writeTextToClipboard(text) {
+    let copied = false;
+
+    if (
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === "function"
+    ) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (!copied) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        copied = document.execCommand("copy");
+      } catch {
+        copied = false;
+      }
+      document.body.removeChild(ta);
+    }
+
+    return copied;
+  }
+
   // One-Click Terminal Command Copy
   if (copyBtn) {
     copyBtn.addEventListener("click", async () => {
-      const cmd = copyBtn.getAttribute("data-copy") || "xattr -cr /Applications/ProjTidy.app";
-      let copied = false;
-
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        try {
-          await navigator.clipboard.writeText(cmd);
-          copied = true;
-        } catch {
-          copied = false;
-        }
-      }
-
-      if (!copied) {
-        const ta = document.createElement("textarea");
-        ta.value = cmd;
-        ta.setAttribute("readonly", "");
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        try {
-          copied = document.execCommand("copy");
-        } catch {
-          copied = false;
-        }
-        document.body.removeChild(ta);
-      }
+      const cmd =
+        copyBtn.getAttribute("data-copy") ||
+        "xattr -cr /Applications/ProjTidy.app";
+      const copied = await writeTextToClipboard(cmd);
 
       if (copied) {
         if (copyTimer) window.clearTimeout(copyTimer);
@@ -777,8 +813,32 @@
         copyBtn.textContent = currentLang === "en" ? "Copied" : "已复制";
         copyTimer = window.setTimeout(() => {
           copyBtn.classList.remove("is-copied");
-          copyBtn.textContent = copyBtn.getAttribute(currentLang === "en" ? "data-en" : "data-zh") || "Copy";
+          copyBtn.textContent =
+            copyBtn.getAttribute(currentLang === "en" ? "data-en" : "data-zh") ||
+            "Copy";
         }, 1800);
+      }
+    });
+  }
+
+  // One-Click AI Agent Install Prompt Copy
+  if (copyAgentPromptBtn) {
+    copyAgentPromptBtn.addEventListener("click", async () => {
+      const promptText = AGENT_PROMPTS[currentLang] || AGENT_PROMPTS.en;
+      const copied = await writeTextToClipboard(promptText);
+
+      if (copied) {
+        if (agentPromptCopyTimer) window.clearTimeout(agentPromptCopyTimer);
+        copyAgentPromptBtn.classList.add("is-copied");
+        copyAgentPromptBtn.textContent =
+          currentLang === "en" ? "Copied" : "已复制";
+        agentPromptCopyTimer = window.setTimeout(() => {
+          copyAgentPromptBtn.classList.remove("is-copied");
+          copyAgentPromptBtn.textContent =
+            copyAgentPromptBtn.getAttribute(
+              currentLang === "en" ? "data-en" : "data-zh"
+            ) || "Copy Prompt";
+        }, 2000);
       }
     });
   }

@@ -25,8 +25,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="../styles.css?v=14" />
-  <script src="../script.js?v=16" defer></script>
+  <link rel="stylesheet" href="../styles.css?v=15" />
+  <script src="../script.js?v=17" defer></script>
 </head>
 <body id="top">
   <!-- 1. Flush Minimal Header -->
@@ -266,6 +266,21 @@
               <span data-zh="独立 MIT 开源构建（尚未接入 Apple 付费公证）：若 macOS 首次打开提示「无法验证」或「已损坏」，将应用拖入「应用程序」后执行上方命令一次即可清除隔离属性。你也可以随时核验 " data-en="Independent MIT open-source build (not yet Apple-notarized): if macOS flags the app on first launch, drag it to Applications and run the command above once to clear the quarantine attribute. You can verify ">独立 MIT 开源构建（尚未接入 Apple 付费公证）：若 macOS 首次打开提示「无法验证」或「已损坏」，将应用拖入「应用程序」后执行上方命令一次即可清除隔离属性。你也可以随时核验 </span><a class="inline-link" href="https://github.com/welkinlab/projtidy/releases/latest/download/SHA256SUMS.txt" target="_blank" rel="noopener noreferrer">SHA256SUMS.txt</a><span data-zh=" 或 " data-en=" or "> 或 </span><a class="inline-link" href="https://github.com/welkinlab/projtidy#readme" target="_blank" rel="noopener noreferrer"><span data-zh="约 2 分钟从源码本地构建" data-en="build from source in ~2 min">约 2 分钟从源码本地构建</span></a><span data-zh="。" data-en=".">。</span>
             </p>
           </div>
+        </div>
+
+        <div class="agent-prompt-wrap" data-reveal>
+          <div class="terminal-card">
+            <div class="terminal-head">
+              <span class="terminal-label" data-zh="AI AGENT 一键安装 · CLAUDE CODE / CURSOR / CODEX / ANTIGRAVITY" data-en="INSTALL WITH AI AGENT · CLAUDE CODE / CURSOR / CODEX / ANTIGRAVITY">AI AGENT 一键安装 · CLAUDE CODE / CURSOR / CODEX / ANTIGRAVITY</span>
+              <button id="copy-agent-prompt-btn" class="copy-btn" type="button" data-zh="复制提示词" data-en="Copy Prompt">复制提示词</button>
+            </div>
+            <pre id="agent-install-prompt" class="terminal-code agent-prompt-code"><code>请帮我在本机 Mac 上安装 ProjTidy（https://github.com/welkinlab/projtidy）：
+1. 先检查当前系统与芯片架构（macOS arm64 对应 aarch64，x86_64 对应 x64）；若非 macOS 则停止并告知我。
+2. 查询 welkinlab/projtidy 的最新 GitHub Release：若有对应架构的 .dmg，将其与 SHA256SUMS.txt 下载到临时目录，先完成 SHA-256 校验，再挂载 DMG 并将 ProjTidy.app 复制到 /Applications，卸载镜像后执行 `xattr -cr /Applications/ProjTidy.app` 清除开源自签名隔离属性。
+3. 若当前 Release 暂无匹配我本机架构的预编译 DMG，先询问我是否改为本地源码编译安装（git clone + pnpm install + pnpm tauri build --bundles app）。
+4. 清理临时文件，确认安装完成后帮我启动 ProjTidy。</code></pre>
+          </div>
+          <p class="terminal-note" data-zh="复制到 Claude Code、Cursor、Codex、Antigravity 或 OpenCode 即可——自动识别芯片、校验 SHA-256 并完成安装与启动。" data-en="Paste into Claude Code, Cursor, Codex, Antigravity, or OpenCode—auto-checks your Mac chip, verifies SHA-256, and handles installation end to end.">复制到 Claude Code、Cursor、Codex、Antigravity 或 OpenCode 即可——自动识别芯片、校验 SHA-256 并完成安装与启动。</p>
         </div>
       </div>
     </section>

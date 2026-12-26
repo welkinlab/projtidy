@@ -121,6 +121,7 @@ html.js-motion [data-reveal].is-revealed:not(.is-reveal-done) {
 .safety-tile:nth-child(6) { --reveal-delay: 165ms; }
 
 .install-terminal-col[data-reveal] { --reveal-delay: 70ms; }
+.agent-prompt-wrap[data-reveal] { --reveal-delay: 110ms; }
 
 .faq-item:nth-child(2) { --reveal-delay: 55ms; }
 .faq-item:nth-child(3) { --reveal-delay: 110ms; }
@@ -904,10 +905,14 @@ button:hover .icon-play-inline {
   font-size: 11px;
   letter-spacing: 0.08em;
   color: #a1a1aa;
+  min-width: 0;
+  word-break: break-word;
 }
 
 .copy-btn {
   appearance: none;
+  flex-shrink: 0;
+  white-space: nowrap;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background-color: rgba(255, 255, 255, 0.08);
   color: var(--terminal-ink);
@@ -945,6 +950,18 @@ button:hover .icon-play-inline {
   line-height: 1.5;
   color: var(--terminal-ink);
   overflow-x: auto;
+}
+
+.agent-prompt-wrap {
+  margin-top: 28px;
+}
+
+.agent-prompt-code {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  overflow-x: hidden;
 }
 
 .terminal-note {
