@@ -86,7 +86,19 @@ Every developer's Mac eventually turns into a graveyard of `~/Projects`, `~/Down
 
 ## Download & Install (macOS)
 
-### Option 1: Prebuilt DMG from GitHub Releases
+### Option 1: One-Click Install via Your AI Agent (Recommended)
+
+Copy and paste this prompt into your AI coding agent (**Claude Code, Cursor, Codex, Antigravity, OpenCode**):
+
+```text
+Install ProjTidy (https://github.com/welkinlab/projtidy) on my Mac:
+1. Check my macOS architecture (arm64 -> aarch64, x86_64 -> x64). If not macOS, stop and let me know.
+2. Query the latest GitHub Release (welkinlab/projtidy). If a matching .dmg exists, download it with SHA256SUMS.txt to a temp folder, verify the SHA-256 checksum first, mount the DMG, copy ProjTidy.app to /Applications, detach the DMG, and clear the ad-hoc Gatekeeper quarantine flag with `xattr -cr /Applications/ProjTidy.app`.
+3. If no prebuilt .dmg matches my Mac architecture yet, ask if I want to build locally from source (`git clone`, `pnpm install`, `pnpm tauri build --bundles app`) and install to /Applications.
+4. Clean up temp files, verify ProjTidy.app is installed, and launch it.
+```
+
+### Option 2: Prebuilt DMG from GitHub Releases
 1. Download the `.dmg` for your Mac (`ProjTidy_<version>_aarch64.dmg` for Apple Silicon or `ProjTidy_<version>_x64.dmg` for Intel) alongside `SHA256SUMS.txt` from [GitHub Releases](https://github.com/welkinlab/projtidy/releases/latest).
 2. *(Recommended)* Verify the installer checksum before mounting:
    ```bash
@@ -98,9 +110,9 @@ Every developer's Mac eventually turns into a graveyard of `~/Projects`, `~/Down
 > ```bash
 > xattr -cr /Applications/ProjTidy.app
 > ```
-> or **build locally from source in ~2 minutes** using Option 2 below (local builds run natively on your Mac without internet quarantine flags).
+> or **build locally from source in ~2 minutes** using Option 3 below (local builds run natively on your Mac without internet quarantine flags).
 
-### Option 2: Build from Source in ~2 Minutes (macOS)
+### Option 3: Build from Source in ~2 Minutes (macOS)
 
 #### Prerequisites
 - macOS 13+ (Apple Silicon or Intel)

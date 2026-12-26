@@ -75,7 +75,19 @@
 
 ## 下载与安装（macOS）
 
-### 方式一：直接下载安装包（推荐）
+### 方式一：复制提示词交给 AI Agent 一键安装（推荐）
+
+复制以下提示词发送给你的 AI 编程助手（**Claude Code / Cursor / Codex / Antigravity / OpenCode**）：
+
+```text
+请帮我在本机 Mac 上安装 ProjTidy（https://github.com/welkinlab/projtidy）：
+1. 先检查当前系统与芯片架构（macOS arm64 对应 aarch64，x86_64 对应 x64）；若非 macOS 则停止并告知我。
+2. 查询 welkinlab/projtidy 的最新 GitHub Release：若有对应架构的 .dmg，将其与 SHA256SUMS.txt 下载到临时目录，先完成 SHA-256 校验，再挂载 DMG 并将 ProjTidy.app 复制到 /Applications，卸载镜像后执行 `xattr -cr /Applications/ProjTidy.app` 清除开源自签名隔离属性。
+3. 若当前 Release 暂无匹配我本机架构的预编译 DMG，先询问我是否改为本地源码编译安装（git clone + pnpm install + pnpm tauri build --bundles app）。
+4. 清理临时文件，确认安装完成后帮我启动 ProjTidy。
+```
+
+### 方式二：直接下载安装包
 1. 前往 [GitHub Releases](https://github.com/welkinlab/projtidy/releases/latest) 下载最新的 **`ProjTidy_0.1.0_aarch64.dmg`**（Apple Silicon）。
 2. 双击打开 `.dmg`，将 **ProjTidy.app** 拖入 **应用程序（Applications）** 文件夹。
 3. 由于当前开源版本暂未经过 Apple 开发者公证，如首次打开提示「已损坏」或「无法验证开发者」，在终端执行一次以下命令解除隔离属性即可：
@@ -83,7 +95,7 @@
    xattr -cr /Applications/ProjTidy.app
    ```
 
-### 方式二：本地从源码构建（macOS）
+### 方式三：本地从源码构建（macOS）
 
 ### 环境要求
 - macOS（Apple Silicon 或 Intel）
