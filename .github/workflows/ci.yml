@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+      - 'feat/**'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check-macos:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run frontend tests and build
+        run: |
+          pnpm test
+          pnpm build
+
+      - name: Run Rust unit tests and all-targets check
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml
+          cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run frontend tests and build
+        run: |
+          pnpm test
+          pnpm build
+
+      - name: Run Rust unit tests on Windows
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Windows NSIS installer
+        run: pnpm tauri build --bundles nsis
+
+      - name: Stage NSIS installer and compute SHA256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path win-stage | Out-Null
+          $exe = Get-Item "src-tauri/target/release/bundle/nsis/ProjTidy_*_x64-setup.exe" | Select-Object -First 1
+          if (-not $exe) {
+            throw "NSIS installer ProjTidy_*_x64-setup.exe not found"
+          }
+          Copy-Item $exe.FullName -Destination "win-stage/$($exe.Name)"
+          $hash = (Get-FileHash -Algorithm SHA256 "win-stage/$($exe.Name)").Hash.ToLowerInvariant()
+          Set-Content -Path "win-stage/SHA256SUMS_win_x64.txt" -Value "$hash  $($exe.Name)" -Encoding ascii
+          Get-Content "win-stage/SHA256SUMS_win_x64.txt"
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-installer
+          path: |
+            win-stage/ProjTidy_*_x64-setup.exe
+            win-stage/SHA256SUMS_win_x64.txt
+          if-no-files-found: error
+          retention-days: 14

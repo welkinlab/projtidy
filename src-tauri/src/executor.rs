@@ -1,18 +1,17 @@
 use crate::{
     i18n_err, ide_links,
     models::*,
-    scanner,
+    platform, scanner,
     store::{atomic, Store},
 };
 use anyhow::{bail, ensure, Result};
 use rayon::prelude::*;
+#[cfg(target_os = "macos")]
+use std::{ffi::CString, os::unix::ffi::OsStrExt, process::Command};
 use std::{
     collections::{BTreeMap, HashSet},
-    ffi::CString,
     fs, io,
-    os::unix::ffi::OsStrExt,
     path::{Component, Path, PathBuf},
-    process::Command,
 };
 use walkdir::WalkDir;
 
@@ -28,7 +27,7 @@ fn clean_path(path: &Path) -> Result<()> {
     for p in path.ancestors() {
         match p.symlink_metadata() {
             Ok(m) => ensure!(
-                !m.is_symlink(),
+                !platform::is_symlink_or_reparse(&m),
                 "{}",
                 i18n_err::msg("exec.symlinkNotAllowed", "Symlink paths are not allowed")
             ),
@@ -37,6 +36,31 @@ fn clean_path(path: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn is_same_or_descendant(child: &Path, ancestor: &Path) -> bool {
+    #[cfg(not(windows))]
+    {
+        child.starts_with(ancestor)
+    }
+    #[cfg(windows)]
+    {
+        let mut c_it = child.components();
+        for a_comp in ancestor.components() {
+            let Some(c_comp) = c_it.next() else {
+                return false;
+            };
+            if a_comp != c_comp
+                && !a_comp
+                    .as_os_str()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&c_comp.as_os_str().to_string_lossy())
+            {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 const TCC_DIRS: [&str; 7] = [
@@ -61,7 +85,7 @@ fn tcc_root(path: &Path, home: &Path, home_canon: &Path) -> Option<&'static str>
 }
 
 pub fn guard(store: &Store, c: &AppConfig, path: &Path) -> Result<()> {
-    guard_with_resolver(store, c, path, Path::canonicalize)
+    guard_with_resolver(store, c, path, platform::canonicalize_clean)
 }
 
 pub(crate) fn guard_with_resolver(
@@ -72,21 +96,59 @@ pub(crate) fn guard_with_resolver(
 ) -> Result<()> {
     clean_path(path)?;
     ensure!(
-        path.is_dir() && resolve(path)? == path,
+        path.parent().is_some(),
+        "{}",
+        i18n_err::msg("exec.protectedDir", "Protected folder or its parent")
+    );
+    #[cfg(windows)]
+    {
+        for sys in [
+            r"C:\Windows",
+            r"C:\Program Files",
+            r"C:\Program Files (x86)",
+            r"C:\ProgramData",
+        ] {
+            ensure!(
+                !is_same_or_descendant(Path::new(sys), path)
+                    && !is_same_or_descendant(path, Path::new(sys)),
+                "{}",
+                i18n_err::msg("exec.protectedDir", "Protected folder or its parent")
+            );
+        }
+    }
+    let clean_target = platform::strip_verbatim_prefix(path);
+    ensure!(
+        path.is_dir() && platform::strip_verbatim_prefix(&resolve(path)?) == clean_target,
         "{}",
         i18n_err::msg(
             "exec.projectMissingOrChanged",
             "Project folder is missing or its path changed"
         )
     );
-    let home_canon = resolve(&store.home).unwrap_or_else(|_| store.home.clone());
+    let home_canon = resolve(&store.home)
+        .map(|p| platform::strip_verbatim_prefix(&p))
+        .unwrap_or_else(|_| store.home.clone());
     let target_tcc = tcc_root(path, &store.home, &home_canon);
-    let mut protected = vec![
-        PathBuf::from("/"),
-        PathBuf::from("/Applications"),
-        store.home.clone(),
-        store.dir.clone(),
-    ];
+    let mut protected = vec![store.home.clone(), store.dir.clone()];
+    #[cfg(not(windows))]
+    {
+        protected.push(PathBuf::from("/"));
+        protected.push(PathBuf::from("/Applications"));
+    }
+    #[cfg(windows)]
+    {
+        protected.extend([
+            PathBuf::from(r"C:\Windows"),
+            PathBuf::from(r"C:\Program Files"),
+            PathBuf::from(r"C:\Program Files (x86)"),
+            PathBuf::from(r"C:\ProgramData"),
+        ]);
+        for env_key in ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"] {
+            if let Some(val) = std::env::var_os(env_key).filter(|v| !v.is_empty()) {
+                protected.push(PathBuf::from(val));
+            }
+        }
+    }
     for name in TCC_DIRS.into_iter().chain([
         "Applications",
         "Public",
@@ -106,7 +168,7 @@ pub(crate) fn guard_with_resolver(
     protected.extend(c.scan_roots.iter().map(|r| r.path.clone()));
     for p in protected {
         ensure!(
-            !p.starts_with(path),
+            !is_same_or_descendant(&p, path),
             "{}",
             i18n_err::msg("exec.protectedDir", "Protected folder or its parent")
         );
@@ -114,7 +176,7 @@ pub(crate) fn guard_with_resolver(
             // Map home aliases (e.g. /var -> /private/var) without probing children.
             let mapped = home_canon.join(rel);
             ensure!(
-                !mapped.starts_with(path),
+                !is_same_or_descendant(&mapped, path),
                 "{}",
                 i18n_err::msg("exec.protectedDir", "Protected folder or its parent")
             );
@@ -127,7 +189,9 @@ pub(crate) fn guard_with_resolver(
             continue;
         }
         ensure!(
-            !resolve(&p).is_ok_and(|x| x.starts_with(path)),
+            !resolve(&p)
+                .map(|x| platform::strip_verbatim_prefix(&x))
+                .is_ok_and(|x| is_same_or_descendant(&x, &clean_target)),
             "{}",
             i18n_err::msg("exec.protectedDir", "Protected folder or its parent")
         );
@@ -294,6 +358,7 @@ fn preflight(
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
 fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
     let a = CString::new(from.as_os_str().as_bytes())?;
     let b = CString::new(to.as_os_str().as_bytes())?;
@@ -302,6 +367,28 @@ fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
         Ok(())
     } else {
         Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
+    match to.symlink_metadata() {
+        Ok(_) => return Err(io::Error::new(io::ErrorKind::AlreadyExists, "destination already exists")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    fs::rename(from, to)
+}
+
+fn is_cross_device(e: &io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        e.raw_os_error() == Some(libc::EXDEV)
+    }
+    #[cfg(windows)]
+    {
+        const ERROR_NOT_SAME_DEVICE: i32 = 17;
+        e.raw_os_error() == Some(ERROR_NOT_SAME_DEVICE)
     }
 }
 
@@ -338,6 +425,56 @@ fn manifest(root: &Path) -> Result<BTreeMap<PathBuf, Member>> {
     }
     Ok(tree)
 }
+
+#[cfg(not(target_os = "macos"))]
+fn manifests_match(a: &BTreeMap<PathBuf, Member>, b: &BTreeMap<PathBuf, Member>) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| {
+        if ka != kb {
+            return false;
+        }
+        match (va, vb) {
+            (Member::Dir, Member::Dir) => true,
+            (Member::Link(la), Member::Link(lb)) => la == lb,
+            (Member::File(sa, ta), Member::File(sb, tb)) => {
+                if sa != sb {
+                    return false;
+                }
+                let diff = ta
+                    .duration_since(*tb)
+                    .or_else(|_| tb.duration_since(*ta))
+                    .unwrap_or(std::time::Duration::MAX);
+                diff <= std::time::Duration::from_secs(2)
+            }
+            _ => false,
+        }
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_copied_mtime(dst: &Path, mtime: std::time::SystemTime) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+        if let Ok(file) = fs::OpenOptions::new()
+            .access_mode(FILE_WRITE_ATTRIBUTES)
+            .open(dst)
+        {
+            let _ = file.set_modified(mtime);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Ok(file) = fs::OpenOptions::new().write(true).open(dst) {
+            let _ = file.set_modified(mtime);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
 pub(crate) fn copy_verified(from: &Path, to: &Path) -> Result<()> {
     let before = manifest(from)?;
     fs::create_dir(to)?;
@@ -353,6 +490,64 @@ pub(crate) fn copy_verified(from: &Path, to: &Path) -> Result<()> {
     );
     Ok(())
 }
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn copy_verified(from: &Path, to: &Path) -> Result<()> {
+    let before = manifest(from)?;
+    fs::create_dir(to)?;
+    for entry in WalkDir::new(from)
+        .min_depth(1)
+        .follow_links(false)
+        .follow_root_links(false)
+    {
+        let e = entry?;
+        let src = e.path();
+        let rel = src.strip_prefix(from)?;
+        let dst = to.join(rel);
+        let m = src.symlink_metadata()?;
+        if m.is_symlink() {
+            let target = fs::read_link(src)?;
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&target, &dst)?;
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::{symlink_dir, symlink_file, FileTypeExt};
+                if m.file_type().is_symlink_dir() {
+                    symlink_dir(&target, &dst)?;
+                } else {
+                    symlink_file(&target, &dst)?;
+                }
+            }
+        } else if m.is_dir() {
+            fs::create_dir(&dst)?;
+        } else if m.is_file() {
+            fs::copy(src, &dst)?;
+            if let Ok(mtime) = m.modified() {
+                set_copied_mtime(&dst, mtime);
+            }
+        } else {
+            bail!(
+                "{}",
+                i18n_err::msg(
+                    "exec.specialFile",
+                    "Cross-volume copy does not support special files"
+                )
+            );
+        }
+    }
+    let after_to = manifest(to)?;
+    let after_from = manifest(from)?;
+    ensure!(
+        manifests_match(&before, &after_to) && manifests_match(&before, &after_from),
+        "{}",
+        i18n_err::msg(
+            "exec.copyVerifyFailed",
+            "Cross-volume copy verification failed; original and target copy were kept"
+        )
+    );
+    Ok(())
+}
+
 fn relocate(from: &Path, to: &Path) -> Result<()> {
     vacant(from, to)?;
     let parent = to.parent().ok_or_else(|| {
@@ -362,7 +557,7 @@ fn relocate(from: &Path, to: &Path) -> Result<()> {
     vacant(from, to)?;
     match rename_exclusive(from, to) {
         Ok(()) => Ok(()),
-        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {
+        Err(e) if is_cross_device(&e) => {
             copy_verified(from, to)?;
             trash::delete(from).map_err(|_| {
                 anyhow::anyhow!(i18n_err::msg(

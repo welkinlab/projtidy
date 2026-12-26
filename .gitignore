@@ -8,8 +8,7 @@ secrets.json
 *.projtidy.bak
 *.log
 
-# Non-macOS variants emitted by tauri icon
+# Mobile/UWP variants emitted by tauri icon
 src-tauri/icons/android/
 src-tauri/icons/ios/
-src-tauri/icons/*.ico
 src-tauri/icons/*Logo.png

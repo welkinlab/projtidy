@@ -55,6 +55,12 @@ import i18n, { translate } from '../i18n'
 import type { Category, GithubRepoRecord, GithubSyncDiff, ProjectRecord, SyncStatus } from '../types'
 import { api, decodeIpcError } from '../lib/api'
 import {
+  isWindows,
+  shiftClickLabel,
+  shortcutLabel,
+  spacedShortcutLabel,
+} from '../lib/platform'
+import {
   ago,
   bytes,
   byGroup,
@@ -712,7 +718,9 @@ function GhMetaEditor({
       <div className="note-block">
         <div className="row spread note-head">
           <strong>{t('github:meta.note')}</strong>
-          <small>{status || t('github:meta.noteSaveHint')}</small>
+          <small>
+            {status || t('github:meta.noteSaveHint', { shortcut: spacedShortcutLabel('Enter') })}
+          </small>
         </div>
         <textarea
           aria-label={t('github:meta.noteAria')}
@@ -790,11 +798,11 @@ function GhSummary({ items, login, syncedAt }: { items: GithubRepoRecord[]; logi
           [t('github:summary.previewReadme')]: 'Space',
           [t('github:summary.switchRepo')]: '← ↑ ↓ →',
           [t('github:summary.setRating')]: '0 – 5',
-          [t('github:summary.searchRepo')]: '⌘ F',
-          [t('github:summary.selectAll')]: '⌘ A',
-          [t('github:summary.toggleInspector')]: '⌘ I',
-          [t('github:summary.multiSelect')]: '⌘ Click',
-          [t('github:summary.rangeSelect')]: '⇧ Click',
+          [t('github:summary.searchRepo')]: spacedShortcutLabel('F'),
+          [t('github:summary.selectAll')]: spacedShortcutLabel('A'),
+          [t('github:summary.toggleInspector')]: spacedShortcutLabel('I'),
+          [t('github:summary.multiSelect')]: spacedShortcutLabel('Click'),
+          [t('github:summary.rangeSelect')]: shiftClickLabel(),
         }).map(([label, key]) => (
           <div key={label} className="row spread">
             <span>{label}</span>
@@ -862,7 +870,7 @@ function GhDeleteDialog({
             <p>
               {t('github:delete.warningDesc', {
                 command: `gh repo delete ${repo.nameWithOwner} --yes`,
-                localNote: t('github:delete.localNote'),
+                localNote: t(isWindows ? 'github:delete.localNoteWin' : 'github:delete.localNote'),
               })}
             </p>
           </div>
@@ -1895,7 +1903,7 @@ export function GitHubView() {
                 <X />
               </button>
             ) : (
-              <kbd>⌘F</kbd>
+              <kbd>{shortcutLabel('F')}</kbd>
             )}
           </div>
           <span className="tool-divider" aria-hidden="true" />
@@ -1960,7 +1968,7 @@ export function GitHubView() {
           </button>
           <button
             className="icon"
-            title={t('github:view.toggleInspector')}
+            title={t('github:view.toggleInspector', { shortcut: shortcutLabel('I') })}
             aria-label={t('github:view.toggleRight')}
             aria-pressed={right}
             onClick={() => setRight(!right)}
@@ -2446,7 +2454,11 @@ export function GitHubView() {
               <div className="row foot-right">
                 <AiFootStatus scope="github" />
                 {!list && <ZoomControl zoom={zoom} setZoom={setZoom} />}
-                {list && <span className="foot-hint">{t('github:view.footer.hint')}</span>}
+                {list && (
+                  <span className="foot-hint">
+                    {t('github:view.footer.hint', { shortcut: shortcutLabel('A') })}
+                  </span>
+                )}
               </div>
             </div>
           </>

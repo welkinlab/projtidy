@@ -13,6 +13,7 @@ const common = {
     close: '关闭',
     closeNotice: '关闭通知',
     revealInFinder: '在 Finder 中显示',
+    revealInExplorer: '在资源管理器中显示',
   },
   views: {
     overview: '空间总览',
@@ -206,6 +207,7 @@ const common = {
     resultSummary_one: '{{count}} 条记录 · 可释放 {{size}}',
     resultSummary_other: '{{count}} 条记录 · 可释放 {{size}}',
     previewNote: '以下为预演，不会修改文件。清理项进入 macOS 废纸篓，可通过 Finder 放回原处。',
+    previewNoteWin: '以下为预演，不会修改文件。清理项进入 Windows 回收站，可通过资源管理器放回原处。',
     rescanning: '正在重新扫描并核对路径…',
     conflicts: '请先处理所有冲突。',
     removeConflicts: '移除全部冲突项',
@@ -268,6 +270,7 @@ const common = {
   },
   openButtons: {
     finder: 'Finder 显示',
+    explorer: '资源管理器',
     terminal: '终端打开',
     ide: 'IDE 打开',
     noIde: '未检测到 IDE',

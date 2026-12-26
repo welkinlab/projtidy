@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { ProjectRecord } from '../types'
 import { api } from '../lib/api'
+import { isWindows } from '../lib/platform'
 import { bytes, colors, plan } from '../lib/format'
 import { folders } from '../lib/library'
 import { useWorkspace } from '../lib/workspace'
@@ -184,7 +185,7 @@ export function ContextMenu({
             }}
           >
             <FolderSearch />
-            <span>{t('projects:context.revealFinder')}</span>
+            <span>{t(isWindows ? 'projects:context.revealExplorer' : 'projects:context.revealFinder')}</span>
           </button>
           <button
             role="menuitem"

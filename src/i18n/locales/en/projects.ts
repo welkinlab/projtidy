@@ -63,6 +63,8 @@ const projects = {
     adjustRange: 'Adjust scope',
     rootsEmpty: 'Enable at least one folder in Settings first.',
     hint: 'Preview and verify paths before organizing. Cleanup items go to the macOS Trash and can be restored from Finder.',
+    hintWin:
+      'Preview and verify paths before organizing. Cleanup items go to the Recycle Bin and can be restored from Explorer.',
     title: 'Workspace overview',
     lastScanAgo: 'Last scanned {{ago}}',
     kpi: {
@@ -80,6 +82,8 @@ const projects = {
     shortcutCleanupTitle: 'Preview and confirm moving suggested-cleanup projects to Trash',
     hintQueue:
       'Adding to the queue never modifies files. Preview and verify paths before executing; cleanup items go to the macOS Trash.',
+    hintQueueWin:
+      'Adding to the queue never modifies files. Preview and verify paths before executing; cleanup items go to the Recycle Bin.',
   },
   charts: {
     source: 'Source',
@@ -113,7 +117,7 @@ const projects = {
     ascendingShort: 'Ascending (click for descending)',
     descendingShort: 'Descending (click for ascending)',
     aiAnalyze: 'AI-analyze selected projects or all filtered results',
-    toggleInspector: 'Toggle inspector ⌘I',
+    toggleInspector: 'Toggle inspector {{shortcut}}',
     toggleRight: 'Toggle inspector',
     toggleLeft: 'Toggle sidebar',
     zoomIn: 'Zoom in cards',
@@ -196,7 +200,7 @@ const projects = {
     asc: 'ascending',
     desc: 'descending',
     selectAll: 'Select all in current list',
-    selectAllTitle: 'Select all in current list (⌘A)',
+    selectAllTitle: 'Select all in current list ({{shortcut}})',
     deselectAll: 'Deselect all',
     dragBadge_one: '{{count}} project · organize only',
     dragBadge_other: '{{count}} projects · organize only',
@@ -233,6 +237,7 @@ const projects = {
     quickPreview: 'Quick preview (Space)',
     aiAnalyze: 'AI analysis',
     finder: 'Reveal in Finder',
+    explorer: 'Reveal in Explorer',
     noGitBranch: 'No Git',
     uncommitted: 'Uncommitted {{count}}',
     unpushed: 'Unpushed {{count}}',
@@ -257,6 +262,7 @@ const projects = {
     ratingCleared: 'Rating cleared',
     clear: 'Clear',
     revealFinder: 'Reveal in Finder',
+    revealExplorer: 'Reveal in Explorer',
     openTerminal: 'Open in Terminal',
     copyPath: 'Copy path',
     copiedPath: 'Project path copied',
@@ -304,6 +310,10 @@ const projects = {
       'Move {{dirs}} build/dependency artifact folder (estimated {{size}}) to the macOS Trash. Source code is not modified; restore from Finder Trash or reinstall dependencies if needed.',
     cleanConfirmDetail_other:
       'Move {{dirs}} build/dependency artifact folders (estimated {{size}}) to the macOS Trash. Source code is not modified; restore from Finder Trash or reinstall dependencies if needed.',
+    cleanConfirmDetailWin_one:
+      'Move {{dirs}} build/dependency artifact folder (estimated {{size}}) to the Recycle Bin. Source code is not modified; restore from the Recycle Bin or reinstall dependencies if needed.',
+    cleanConfirmDetailWin_other:
+      'Move {{dirs}} build/dependency artifact folders (estimated {{size}}) to the Recycle Bin. Source code is not modified; restore from the Recycle Bin or reinstall dependencies if needed.',
     cleanConfirmLabel: 'Clean now',
     saveModelFirst: 'Save or discard model settings first.',
     apiKeyMissingTitle: '{{provider}} API key is not configured',

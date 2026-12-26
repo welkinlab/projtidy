@@ -1,11 +1,14 @@
-use crate::{i18n_err, models::*};
+use crate::{i18n_err, models::*, platform};
 use anyhow::{ensure, Result};
 use serde::de::DeserializeOwned;
+#[cfg(unix)]
+use std::fs::Permissions;
+#[cfg(unix)]
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::{
     collections::BTreeMap,
-    fs::{self, File, OpenOptions, Permissions},
+    fs::{self, File, OpenOptions},
     io::{BufRead, BufReader, Write},
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
@@ -64,6 +67,10 @@ pub fn defaults_with_owners(home: &Path, my_git_owners: Vec<String>) -> AppConfi
         "orca/projects",
     ] {
         add(name, Group::AiTool, true);
+    }
+    #[cfg(windows)]
+    for name in ["source/repos", "Projects", "Dev"] {
+        add(name, Group::Custom, true);
     }
     add("", Group::Standalone, true);
     for name in ["Desktop", "Downloads", "Documents"] {
@@ -190,7 +197,7 @@ impl Store {
             anyhow::anyhow!(i18n_err::msg("store.homeNotFound", "Unable to locate home directory"))
         })?;
         Ok(Self {
-            dir: home.join("Library/Application Support").join(SERVICE),
+            dir: platform::app_data_dir(&home, SERVICE),
             home,
         })
     }
@@ -226,17 +233,43 @@ impl Store {
     }
     pub fn audit_file(&self) -> Result<File> {
         fs::create_dir_all(&self.dir)?;
-        let f = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(self.dir.join("actions-log.jsonl"))?;
-        ensure!(
-            f.metadata()?.is_file(),
-            "{}",
-            i18n_err::msg("store.auditNotFile", "Audit log path is not a regular file")
-        );
+        let log_path = self.dir.join("actions-log.jsonl");
+        #[cfg(unix)]
+        let f = {
+            let f = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW)
+                .open(&log_path)?;
+            ensure!(
+                f.metadata()?.is_file(),
+                "{}",
+                i18n_err::msg("store.auditNotFile", "Audit log path is not a regular file")
+            );
+            f
+        };
+        #[cfg(windows)]
+        let f = {
+            if let Ok(meta) = log_path.symlink_metadata() {
+                ensure!(
+                    !platform::is_symlink_or_reparse(&meta) && meta.is_file(),
+                    "{}",
+                    i18n_err::msg("store.auditNotFile", "Audit log path is not a regular file")
+                );
+            }
+            let f = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&log_path)?;
+            let meta = f.metadata()?;
+            ensure!(
+                !platform::is_symlink_or_reparse(&meta) && meta.is_file(),
+                "{}",
+                i18n_err::msg("store.auditNotFile", "Audit log path is not a regular file")
+            );
+            f
+        };
         Ok(f)
     }
     pub fn append(&self, log: &ActionLogEntry) -> Result<()> {
@@ -299,8 +332,10 @@ impl Store {
         }
 
         fs::create_dir_all(&self.dir)?;
+        #[cfg(unix)]
         let _ = fs::set_permissions(&self.dir, Permissions::from_mode(0o700));
         let mut tmp = NamedTempFile::new_in(&self.dir)?;
+        #[cfg(unix)]
         tmp.as_file()
             .set_permissions(Permissions::from_mode(0o600))?;
         serde_json::to_writer(&mut tmp, &secrets)?;
@@ -326,32 +361,91 @@ fn key_account(ai: &AiConfig) -> Option<String> {
 }
 
 fn read_secrets(path: &Path) -> Result<BTreeMap<String, String>> {
-    let file = match OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-    {
-        Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
-        Err(_) => {
+    #[cfg(unix)]
+    let file = {
+        let file = match OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+        {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+            Err(_) => {
+                return Err(anyhow::anyhow!(i18n_err::msg(
+                    "store.secretsOpen",
+                    "Unable to open the local secrets file; check permissions and symlinks"
+                )))
+            }
+        };
+        let metadata = file.metadata()?;
+        ensure!(
+            metadata.is_file() && metadata.nlink() == 1,
+            "{}",
+            i18n_err::msg(
+                "store.secretsNotRegular",
+                "The secrets file must be an independent regular file"
+            )
+        );
+        if metadata.mode() & 0o7777 != 0o600 {
+            file.set_permissions(Permissions::from_mode(0o600))?;
+        }
+        file
+    };
+    #[cfg(windows)]
+    let file = {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        let meta = match path.symlink_metadata() {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+            Err(_) => {
+                return Err(anyhow::anyhow!(i18n_err::msg(
+                    "store.secretsOpen",
+                    "Unable to open the local secrets file; check permissions and symlinks"
+                )))
+            }
+        };
+        if platform::is_symlink_or_reparse(&meta) {
             return Err(anyhow::anyhow!(i18n_err::msg(
                 "store.secretsOpen",
                 "Unable to open the local secrets file; check permissions and symlinks"
-            )))
+            )));
         }
+        ensure!(
+            meta.is_file(),
+            "{}",
+            i18n_err::msg(
+                "store.secretsNotRegular",
+                "The secrets file must be an independent regular file"
+            )
+        );
+        let file = match OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+        {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+            Err(_) => {
+                return Err(anyhow::anyhow!(i18n_err::msg(
+                    "store.secretsOpen",
+                    "Unable to open the local secrets file; check permissions and symlinks"
+                )))
+            }
+        };
+        let opened = file.metadata()?;
+        ensure!(
+            !platform::is_symlink_or_reparse(&opened)
+                && opened.is_file()
+                && platform::is_independent_regular_file(&file),
+            "{}",
+            i18n_err::msg(
+                "store.secretsNotRegular",
+                "The secrets file must be an independent regular file"
+            )
+        );
+        file
     };
-    let metadata = file.metadata()?;
-    ensure!(
-        metadata.is_file() && metadata.nlink() == 1,
-        "{}",
-        i18n_err::msg(
-            "store.secretsNotRegular",
-            "The secrets file must be an independent regular file"
-        )
-    );
-    if metadata.mode() & 0o7777 != 0o600 {
-        file.set_permissions(Permissions::from_mode(0o600))?;
-    }
     // A serde type error can quote the invalid value, so keep it out of IPC errors.
     serde_json::from_reader(BufReader::new(file)).map_err(|_| {
         anyhow::anyhow!(i18n_err::msg(

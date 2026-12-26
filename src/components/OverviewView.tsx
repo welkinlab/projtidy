@@ -17,6 +17,7 @@ import {
   ChartNoAxesColumn,
 } from 'lucide-react'
 import { api } from '../lib/api'
+import { isWindows } from '../lib/platform'
 import { ago, bytes, groups, plan, sum, byGroup } from '../lib/format'
 import { useWorkspace } from '../lib/workspace'
 
@@ -116,7 +117,7 @@ function Welcome() {
       </section>
       <div className="row hint">
         <ShieldCheck />
-        {t('projects:overview.hint')}
+        {t(isWindows ? 'projects:overview.hintWin' : 'projects:overview.hint')}
       </div>
     </div>
   )
@@ -213,7 +214,7 @@ export function OverviewView() {
           </div>
           <p className="row hint">
             <ShieldCheck />
-            {t('projects:overview.hintQueue')}
+            {t(isWindows ? 'projects:overview.hintQueueWin' : 'projects:overview.hintQueue')}
           </p>
         </>
       )}

@@ -1,6 +1,7 @@
 use crate::{
     i18n_err,
     models::{IdeKind, IdeLink},
+    platform,
     store::atomic,
 };
 use anyhow::{bail, ensure, Context, Result};
@@ -49,10 +50,32 @@ pub struct IdeIndex {
 #[derive(Debug, Default)]
 struct ProcessSnapshot {
     comms: HashSet<String>,
+    #[cfg(unix)]
     args_lower: Vec<String>,
 }
 
+#[cfg_attr(unix, allow(dead_code))]
+pub(crate) fn parse_tasklist_csv(raw: &str) -> HashSet<String> {
+    let mut set = HashSet::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let image = if let Some(rest) = trimmed.strip_prefix('"') {
+            rest.split_once('"').map(|(name, _)| name)
+        } else {
+            trimmed.split(',').next()
+        };
+        if let Some(name) = image.map(str::trim).filter(|s| !s.is_empty()) {
+            set.insert(name.to_ascii_lowercase());
+        }
+    }
+    set
+}
+
 impl ProcessSnapshot {
+    #[cfg(unix)]
     fn capture() -> Self {
         let mut snap = Self::default();
         if let Some(out) = run_cmd_timeout(
@@ -84,19 +107,51 @@ impl ProcessSnapshot {
         snap
     }
 
+    #[cfg(windows)]
+    fn capture() -> Self {
+        let mut snap = Self::default();
+        if let Some(out) = run_cmd_timeout(
+            Command::new("tasklist").args(["/FO", "CSV", "/NH"]),
+            CLI_TIMEOUT,
+        ) {
+            snap.comms = parse_tasklist_csv(&out);
+        }
+        snap
+    }
+
+    #[cfg(unix)]
     fn is_jetbrains_running(&self, exec_key: &str, bundle_hint: &str) -> bool {
         let key = exec_key.to_ascii_lowercase();
         let needle = format!("/{}.app/contents/macos/", bundle_hint.to_ascii_lowercase());
         self.comms.contains(&key) || self.args_lower.iter().any(|l| l.contains(&needle))
     }
 
+    #[cfg(windows)]
+    fn is_jetbrains_running(&self, exec_key: &str, _bundle_hint: &str) -> bool {
+        let key = exec_key.to_ascii_lowercase();
+        self.comms.contains(&format!("{key}64.exe")) || self.comms.contains(&format!("{key}.exe"))
+    }
+
+    #[cfg(unix)]
     fn is_vscode_running(&self, app_bundle: &str) -> bool {
         let needle = format!("/{}.app/contents/macos/", app_bundle.to_ascii_lowercase());
         self.args_lower.iter().any(|l| l.contains(&needle))
     }
+
+    #[cfg(windows)]
+    fn is_vscode_running(&self, app_bundle: &str) -> bool {
+        match app_bundle {
+            "Visual Studio Code" => self.comms.contains("code.exe"),
+            "Cursor" => self.comms.contains("cursor.exe"),
+            "Windsurf" => self.comms.contains("windsurf.exe"),
+            "Trae" => self.comms.contains("trae.exe") || self.comms.contains("trae cn.exe"),
+            other => self.comms.contains(&format!("{}.exe", other.to_ascii_lowercase())),
+        }
+    }
 }
 
 fn run_cmd_timeout(cmd: &mut Command, timeout: Duration) -> Option<String> {
+    platform::configure_bg_command(cmd);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -128,27 +183,85 @@ fn find_orca_bin() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
-    let app_bin = Path::new("/Applications/Orca.app/Contents/Resources/bin/orca");
-    if app_bin.is_file() {
-        return Some(app_bin.to_path_buf());
+    #[cfg(not(windows))]
+    {
+        let app_bin = Path::new("/Applications/Orca.app/Contents/Resources/bin/orca");
+        if app_bin.is_file() {
+            return Some(app_bin.to_path_buf());
+        }
+        platform::find_in_path("orca")
     }
-    if let Ok(path_var) = std::env::var("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            let candidate = dir.join("orca");
-            if candidate.is_file() {
-                return Some(candidate);
+    #[cfg(windows)]
+    {
+        for name in ["orca.exe", "orca.cmd"] {
+            if let Some(found) = platform::find_in_path(name) {
+                return Some(found);
             }
         }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+            let local = PathBuf::from(local);
+            for rel in [
+                r"Programs\Orca\resources\bin\orca.exe",
+                r"Orca\resources\bin\orca.exe",
+            ] {
+                let candidate = local.join(rel);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+        None
     }
-    None
+}
+
+fn is_windows_drive_path(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() >= 2
+        && b[0].is_ascii_alphabetic()
+        && b[1] == b':'
+        && (b.len() == 2 || matches!(b[2], b'/' | b'\\'))
+}
+
+fn paths_match(a: &str, b: &str) -> bool {
+    #[cfg(windows)]
+    {
+        a.eq_ignore_ascii_case(b)
+    }
+    #[cfg(not(windows))]
+    {
+        a == b
+    }
 }
 
 pub fn norm_path_str(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed == "/" {
+    let stripped = platform::strip_verbatim_prefix_str(raw.trim());
+    if stripped.is_empty() {
+        return String::new();
+    }
+    if stripped == "/" {
         return "/".into();
     }
-    trimmed.trim_end_matches('/').to_owned()
+    if is_windows_drive_path(&stripped) {
+        let mut normalized = stripped.replace('\\', "/");
+        if let Some(first) = normalized.get_mut(0..1) {
+            first.make_ascii_uppercase();
+        }
+        let trimmed = normalized.trim_end_matches('/');
+        if trimmed.len() == 2 && trimmed.as_bytes()[1] == b':' {
+            return format!("{trimmed}/");
+        }
+        return trimmed.to_owned();
+    }
+    if stripped.starts_with(r"\\") {
+        let normalized = stripped.replace('\\', "/");
+        let trimmed = normalized.trim_end_matches('/');
+        return if trimmed.is_empty() {
+            "//".into()
+        } else {
+            trimmed.to_owned()
+        };
+    }
+    stripped.trim_end_matches('/').to_owned()
 }
 
 fn resolve_jetbrains_path(raw: &str, home: &Path) -> Option<String> {
@@ -158,8 +271,11 @@ fn resolve_jetbrains_path(raw: &str, home: &Path) -> Option<String> {
     }
     let home_str = home.to_string_lossy();
     let expanded = if let Some(rest) = trimmed.strip_prefix("$USER_HOME$") {
-        format!("{}{}", home_str.trim_end_matches('/'), rest)
-    } else if trimmed.starts_with('/') {
+        format!("{}{}", home_str.trim_end_matches(['/', '\\']), rest)
+    } else if trimmed.starts_with('/')
+        || is_windows_drive_path(trimmed)
+        || trimmed.starts_with(r"\\")
+    {
         trimmed.to_owned()
     } else {
         return None;
@@ -180,9 +296,6 @@ fn is_jetbrains_project_option(node: roxmltree::Node<'_, '_>) -> bool {
 pub fn decode_file_uri(uri: &str) -> Option<String> {
     let rest = uri.trim().strip_prefix("file://")?;
     let without_host = rest.strip_prefix("localhost").unwrap_or(rest);
-    if !without_host.starts_with('/') {
-        return None;
-    }
     let clean = without_host
         .split(['?', '#'])
         .next()
@@ -202,7 +315,16 @@ pub fn decode_file_uri(uri: &str) -> Option<String> {
         i += 1;
     }
     let decoded = String::from_utf8(out).ok()?;
-    Some(norm_path_str(&decoded))
+    if decoded.starts_with('/') {
+        if is_windows_drive_path(&decoded[1..]) {
+            return Some(norm_path_str(&decoded[1..]));
+        }
+        return Some(norm_path_str(&decoded));
+    }
+    if is_windows_drive_path(&decoded) {
+        return Some(norm_path_str(&decoded));
+    }
+    None
 }
 
 fn hex_val(b: u8) -> Option<u8> {
@@ -532,7 +654,15 @@ impl IdeIndex {
         }
 
         // 2. JetBrains family
-        let jb_dir = home.join("Library/Application Support/JetBrains");
+        #[cfg(not(windows))]
+        let app_support = home.join("Library/Application Support");
+        #[cfg(windows)]
+        let app_support = std::env::var_os("APPDATA")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join("AppData").join("Roaming"));
+
+        let jb_dir = app_support.join("JetBrains");
         for (path, links) in collect_jetbrains_from(&jb_dir, home, |exec, bundle| {
             procs.is_jetbrains_running(exec, bundle)
         }) {
@@ -540,11 +670,12 @@ impl IdeIndex {
         }
 
         // 3. VS Code / Cursor / Trae / Windsurf
-        let app_support = home.join("Library/Application Support");
         for &(dir_name, display_name, bundle_name) in VSCODE_TARGETS {
             let db = app_support
                 .join(dir_name)
-                .join("User/globalStorage/state.vscdb");
+                .join("User")
+                .join("globalStorage")
+                .join("state.vscdb");
             let running = procs.is_vscode_running(bundle_name);
             for (path, link) in collect_vscode_from(display_name, &db, running) {
                 index.by_path.entry(path).or_default().push(link);
@@ -556,7 +687,7 @@ impl IdeIndex {
 
     pub fn links_for(&self, path: &Path) -> Vec<IdeLink> {
         let mut candidates = vec![norm_path_str(&path.to_string_lossy())];
-        if let Ok(canon) = path.canonicalize() {
+        if let Ok(canon) = platform::canonicalize_clean(path) {
             let c = norm_path_str(&canon.to_string_lossy());
             if !candidates.contains(&c) {
                 candidates.push(c);
@@ -569,6 +700,17 @@ impl IdeIndex {
                     dedup
                         .entry((link.ide.clone(), link.record_id.clone()))
                         .or_insert_with(|| link.clone());
+                }
+            } else {
+                #[cfg(windows)]
+                for (stored, list) in &self.by_path {
+                    if stored.eq_ignore_ascii_case(&key) {
+                        for link in list {
+                            dedup
+                                .entry((link.ide.clone(), link.record_id.clone()))
+                                .or_insert_with(|| link.clone());
+                        }
+                    }
                 }
             }
         }
@@ -584,7 +726,7 @@ fn ensure_not_symlink_file(path: &Path) -> Result<()> {
         ))
     })?;
     ensure!(
-        meta.is_file() && !meta.is_symlink(),
+        meta.is_file() && !platform::is_symlink_or_reparse(&meta),
         "{}",
         i18n_err::msg(
             "ide.symlinkOrSpecial",
@@ -598,7 +740,7 @@ fn backup_file(path: &Path) -> Result<PathBuf> {
     let backup = PathBuf::from(format!("{}.projtidy.bak", path.to_string_lossy()));
     if let Ok(meta) = backup.symlink_metadata() {
         ensure!(
-            meta.is_file() && !meta.is_symlink(),
+            meta.is_file() && !platform::is_symlink_or_reparse(&meta),
             "{}",
             i18n_err::msg(
                 "ide.backupSymlink",
@@ -664,7 +806,10 @@ pub fn strip_jetbrains_xml_entries(
         let Some(raw) = candidate else {
             continue;
         };
-        if resolve_jetbrains_path(raw, home).as_deref() == Some(target.as_str()) {
+        if resolve_jetbrains_path(raw, home)
+            .as_deref()
+            .is_some_and(|resolved| paths_match(resolved, &target))
+        {
             let r = node.range();
             if ranges.iter().any(|&(s, e)| r.start >= s && r.end <= e) {
                 continue;
@@ -798,12 +943,12 @@ pub fn cleanup_vscode_file(
             };
             let before = entries.len();
             entries.retain(|entry| {
-                entry
+                !entry
                     .get("folderUri")
                     .and_then(Value::as_str)
                     .and_then(decode_file_uri)
                     .as_deref()
-                    != Some(target.as_str())
+                    .is_some_and(|decoded| paths_match(decoded, &target))
             });
             if entries.len() == before {
                 return Ok(false);

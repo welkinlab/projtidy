@@ -6,6 +6,7 @@ mod github_repos;
 mod i18n_err;
 mod ide_links;
 mod models;
+mod platform;
 mod scanner;
 mod store;
 

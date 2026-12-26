@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import type { ProjectRecord } from '../types'
 import { api } from '../lib/api'
+import { isWindows } from '../lib/platform'
 import { ago, bytes, risks, shortPath } from '../lib/format'
 import { purposeInfo } from '../lib/library'
 import { useWorkspace } from '../lib/workspace'
@@ -209,7 +210,10 @@ export function ProjectTile({
               <button title={t('projects:tile.aiAnalyze')} disabled={!!busy} onClick={() => analyze([p])}>
                 <Sparkles />
               </button>
-              <button title={t('projects:tile.finder')} onClick={() => api.reveal(p.path).catch(fail)}>
+              <button
+                title={t(isWindows ? 'projects:tile.explorer' : 'projects:tile.finder')}
+                onClick={() => api.reveal(p.path).catch(fail)}
+              >
                 <FolderSearch />
               </button>
             </div>

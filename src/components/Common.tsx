@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { AiAssessment, GithubRepoRecord, ProjectRecord, RiskFlag } from '../types'
 import { api } from '../lib/api'
+import { isWindows } from '../lib/platform'
 import { translate, type ResolvedLocale } from '../i18n'
 import { risks, categories, providers, recommendations } from '../lib/format'
 import { type AiProgress, useWorkspace } from '../lib/workspace'
@@ -324,7 +325,7 @@ export function OpenButtons({ p, ide = false }: { p: ProjectRecord; ide?: boolea
     <div className="row wrap small">
       <button onClick={() => api.reveal(p.path).catch(fail)}>
         <FolderSearch />
-        {t('common:openButtons.finder')}
+        {t(isWindows ? 'common:openButtons.explorer' : 'common:openButtons.finder')}
       </button>
       <button onClick={() => api.terminal(p.path).catch(fail)}>
         <Terminal />

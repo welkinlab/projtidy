@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import { translate } from '../i18n'
 import { entries, origins, risks } from '../lib/format'
+import { shortcutLabel } from '../lib/platform'
 import { cardZoom, sortKeys, sorting, type SortDir, type SortKey } from '../lib/library'
 import { useWorkspace } from '../lib/workspace'
 import { Select } from './Select'
@@ -199,7 +200,7 @@ export function LibraryToolbar({
               <X />
             </button>
           ) : (
-            <kbd>⌘F</kbd>
+            <kbd>{shortcutLabel('F')}</kbd>
           )}
         </div>
         <span className="tool-divider" aria-hidden="true" />
@@ -273,7 +274,7 @@ export function LibraryToolbar({
         </button>
         <button
           className="icon"
-          title={t('projects:toolbar.toggleInspector')}
+          title={t('projects:toolbar.toggleInspector', { shortcut: shortcutLabel('I') })}
           aria-label={t('projects:toolbar.toggleRight')}
           aria-pressed={right}
           onClick={() => setRight(!right)}

@@ -121,8 +121,12 @@ impl<'a> Sources<'a> {
                 && ancestors
                     .iter()
                     .rev()
-                    .all(|dir| dir.symlink_metadata().is_ok_and(|m| m.is_dir()))
-                && root.canonicalize()? == root
+                    .all(|dir| {
+                        dir.symlink_metadata()
+                            .is_ok_and(|m| m.is_dir() && !crate::platform::is_symlink_or_reparse(&m))
+                    })
+                && crate::platform::canonicalize_clean(root)?
+                    == crate::platform::strip_verbatim_prefix(root)
                 && (p.identity.is_empty() || crate::models::identity(root)? == p.identity),
             "{}",
             i18n_err::msg("ai.projectPathChanged", "Project path changed; scan again")

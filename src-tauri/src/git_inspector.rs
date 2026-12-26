@@ -1,5 +1,5 @@
 use crate::models::{GitHealth, RepoOrigin};
-use crate::i18n_err;
+use crate::{i18n_err, platform};
 use anyhow::{anyhow, ensure, Result};
 use std::{
     io::Read,
@@ -137,6 +137,7 @@ pub fn normalize_owners(owners: &[String]) -> Result<Vec<String>> {
 }
 
 fn run_command(mut cmd: Command, timeout: Duration, allow_one: bool) -> Option<(String, String)> {
+    platform::configure_bg_command(&mut cmd);
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -169,7 +170,8 @@ fn run_command(mut cmd: Command, timeout: Duration, allow_one: bool) -> Option<(
 }
 
 fn run(dir: &Path, args: &[&str], allow_one: bool) -> Option<String> {
-    let mut cmd = Command::new("/usr/bin/git");
+    let hooks_cfg = format!("core.hooksPath={}", platform::git_null_hooks_path());
+    let mut cmd = Command::new(platform::find_git());
     cmd.arg("-C")
         .arg(dir)
         .arg("--no-optional-locks")
@@ -177,7 +179,7 @@ fn run(dir: &Path, args: &[&str], allow_one: bool) -> Option<String> {
             "-c",
             "core.fsmonitor=false",
             "-c",
-            "core.hooksPath=/dev/null",
+            &hooks_cfg,
             "-c",
             "diff.renames=false",
         ])
@@ -191,7 +193,7 @@ fn run(dir: &Path, args: &[&str], allow_one: bool) -> Option<String> {
 }
 
 fn run_global_git(args: &[&str]) -> Option<String> {
-    let mut cmd = Command::new("/usr/bin/git");
+    let mut cmd = Command::new(platform::find_git());
     cmd.arg("--no-optional-locks")
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -230,17 +232,7 @@ pub fn read_local_identity() -> LocalIdentity {
 }
 
 pub fn find_gh() -> Option<PathBuf> {
-    for candidate in ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"] {
-        let p = Path::new(candidate);
-        if p.is_file() {
-            return Some(p.to_path_buf());
-        }
-    }
-    let mut cmd = Command::new("/usr/bin/which");
-    cmd.arg("gh");
-    let (out, _) = run_command(cmd, Duration::from_secs(2), false)?;
-    let p = PathBuf::from(out.trim());
-    p.is_file().then_some(p)
+    platform::find_gh()
 }
 
 pub(crate) fn parse_gh_auth_accounts(text: &str) -> Vec<String> {
@@ -334,7 +326,9 @@ pub fn query_github_forks(repos: &[(String, String)]) -> Result<Vec<Option<Githu
         }
         query.push_str(" }");
 
-        let mut child = Command::new(&gh)
+        let mut cmd = Command::new(&gh);
+        platform::configure_bg_command(&mut cmd);
+        let mut child = cmd
             .args(["api", "graphql", "-f", &format!("query={query}")])
             .env("GH_PROMPT_DISABLED", "1")
             .stdin(Stdio::null())
@@ -528,7 +522,7 @@ pub fn inspect(dir: &Path, local: &LocalIdentity) -> GitHealth {
     let Ok(m) = dir.join(".git").symlink_metadata() else {
         return git;
     };
-    if m.is_symlink() {
+    if platform::is_symlink_or_reparse(&m) {
         git.has_timeout_or_error = true;
         return git;
     }

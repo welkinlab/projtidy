@@ -1643,6 +1643,13 @@ dialog footer {
 .no-left .top {
   padding-left: 84px;
 }
+.shell[data-platform='windows'] .traffic {
+  height: 8px;
+}
+.shell[data-platform='windows'].no-left .library-tools,
+.shell[data-platform='windows'].no-left .top {
+  padding-left: 14px;
+}
 .library {
   height: 100%;
   display: flex;

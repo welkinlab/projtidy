@@ -61,6 +61,7 @@ const projects = {
     adjustRange: '调整范围',
     rootsEmpty: '请先在设置中启用至少一个目录。',
     hint: '整理前需预演并核对路径。清理项进入 macOS 废纸篓，可在 Finder 中放回原处。',
+    hintWin: '整理前需预演并核对路径。清理项进入 Windows 回收站，可在资源管理器中放回原处。',
     title: '空间概览',
     lastScanAgo: '上次盘点于 {{ago}}',
     kpi: {
@@ -77,6 +78,7 @@ const projects = {
     shortcutCleanup: '建议清理 · {{count}} 项移入废纸篓…',
     shortcutCleanupTitle: '预览并确认将建议清理项目移入废纸篓',
     hintQueue: '加入队列不会修改文件。执行前需预演并核对路径，清理项进入 macOS 废纸篓。',
+    hintQueueWin: '加入队列不会修改文件。执行前需预演并核对路径，清理项进入 Windows 回收站。',
   },
   charts: {
     source: '源码',
@@ -110,7 +112,7 @@ const projects = {
     ascendingShort: '当前升序（点击切换降序）',
     descendingShort: '当前降序（点击切换升序）',
     aiAnalyze: 'AI 分析选中项目或全部筛选结果',
-    toggleInspector: '切换检查器 ⌘I',
+    toggleInspector: '切换检查器 {{shortcut}}',
     toggleRight: '切换右栏',
     toggleLeft: '切换左栏',
     zoomIn: '放大卡片',
@@ -190,7 +192,7 @@ const projects = {
     asc: '升序',
     desc: '降序',
     selectAll: '全选当前列表',
-    selectAllTitle: '全选当前列表 (⌘A)',
+    selectAllTitle: '全选当前列表 ({{shortcut}})',
     deselectAll: '取消全选',
     dragBadge_one: '{{count}} 个项目 · 仅整理',
     dragBadge_other: '{{count}} 个项目 · 仅整理',
@@ -227,6 +229,7 @@ const projects = {
     quickPreview: '快速预览 (Space)',
     aiAnalyze: 'AI 分析',
     finder: 'Finder 显示',
+    explorer: '资源管理器',
     noGitBranch: '无 Git',
     uncommitted: '未提交 {{count}}',
     unpushed: '未推送 {{count}}',
@@ -251,6 +254,7 @@ const projects = {
     ratingCleared: '已清除评分',
     clear: '清除',
     revealFinder: '在 Finder 中显示',
+    revealExplorer: '在资源管理器中显示',
     openTerminal: '在终端打开',
     copyPath: '复制路径',
     copiedPath: '已复制项目路径',
@@ -297,6 +301,10 @@ const projects = {
       '将把 {{dirs}} 个构建/依赖产物目录（预计释放 {{size}}）移入 macOS 废纸篓，不会修改源码；如需恢复可在 Finder 废纸篓放回或重新安装依赖。',
     cleanConfirmDetail_other:
       '将把 {{dirs}} 个构建/依赖产物目录（预计释放 {{size}}）移入 macOS 废纸篓，不会修改源码；如需恢复可在 Finder 废纸篓放回或重新安装依赖。',
+    cleanConfirmDetailWin_one:
+      '将把 {{dirs}} 个构建/依赖产物目录（预计释放 {{size}}）移入 Windows 回收站，不会修改源码；如需恢复可在回收站还原或重新安装依赖。',
+    cleanConfirmDetailWin_other:
+      '将把 {{dirs}} 个构建/依赖产物目录（预计释放 {{size}}）移入 Windows 回收站，不会修改源码；如需恢复可在回收站还原或重新安装依赖。',
     cleanConfirmLabel: '立即瘦身',
     saveModelFirst: '请先保存模型设置或撤销修改',
     apiKeyMissingTitle: '尚未配置 {{provider}} 密钥',

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { PANEL_LIMITS, useWorkspace } from '../lib/workspace'
 import { bytes, colors, plan, sum } from '../lib/format'
+import { shortcutLabel } from '../lib/platform'
 import {
   cardZoom,
   compare,
@@ -424,7 +425,11 @@ export function ProjectsView() {
             <input
               type="checkbox"
               aria-label={allPicked ? t('projects:list.deselectAll') : t('projects:list.selectAll')}
-              title={allPicked ? t('projects:list.deselectAll') : t('projects:list.selectAllTitle')}
+              title={
+                allPicked
+                  ? t('projects:list.deselectAll')
+                  : t('projects:list.selectAllTitle', { shortcut: shortcutLabel('A') })
+              }
               checked={allPicked}
               ref={(el) => {
                 if (el) el.indeterminate = somePicked

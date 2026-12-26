@@ -357,8 +357,14 @@ pub fn id(path: &std::path::Path) -> String {
     )
     .to_string()
 }
+#[cfg(unix)]
 pub fn identity(path: &std::path::Path) -> std::io::Result<String> {
     use std::os::unix::fs::MetadataExt;
     let m = path.symlink_metadata()?;
     Ok(format!("{}:{}", m.dev(), m.ino()))
+}
+
+#[cfg(windows)]
+pub fn identity(path: &std::path::Path) -> std::io::Result<String> {
+    crate::platform::windows_file_identity(path)
 }

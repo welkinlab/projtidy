@@ -35,6 +35,7 @@ import type {
 import { stack } from './ProjectTile'
 import { folders } from '../lib/library'
 import { api } from '../lib/api'
+import { isWindows, shiftClickLabel, spacedShortcutLabel } from '../lib/platform'
 import {
   ago,
   bytes,
@@ -89,10 +90,10 @@ export function Summary({ items, title }: { items: ProjectRecord[]; title: strin
           [t('common:summary.preview')]: 'Space',
           [t('common:summary.switchProject')]: '← ↑ ↓ →',
           [t('common:summary.setRating')]: '0 – 5',
-          [t('common:summary.search')]: '⌘ F',
-          [t('common:summary.toggleInspector')]: '⌘ I',
-          [t('common:summary.multiSelect')]: '⌘ Click',
-          [t('common:summary.rangeSelect')]: '⇧ Click',
+          [t('common:summary.search')]: spacedShortcutLabel('F'),
+          [t('common:summary.toggleInspector')]: spacedShortcutLabel('I'),
+          [t('common:summary.multiSelect')]: spacedShortcutLabel('Click'),
+          [t('common:summary.rangeSelect')]: shiftClickLabel(),
         }).map(([label, key]) => (
           <div key={label} className="row spread">
             <span>{label}</span>
@@ -535,7 +536,10 @@ export function MetaEditor({ p }: { p: ProjectRecord }) {
       <div className="note-block">
         <div className="row spread note-head">
           <strong>{t('inspector:meta.note')}</strong>
-          <small>{status || t('inspector:meta.noteSaveHint')}</small>
+          <small>
+            {status ||
+              t('inspector:meta.noteSaveHint', { shortcut: spacedShortcutLabel('Enter') })}
+          </small>
         </div>
         <textarea
           aria-label={t('inspector:meta.noteAria')}
@@ -697,9 +701,14 @@ export function ProjectInspector({
           </div>
           <div className="hero-actions">
             <div className="hero-open-row">
-              <button onClick={() => api.reveal(p.path).catch(fail)} title={t('inspector:project.finderTitle')}>
+              <button
+                onClick={() => api.reveal(p.path).catch(fail)}
+                title={t(
+                  isWindows ? 'inspector:project.explorerTitle' : 'inspector:project.finderTitle',
+                )}
+              >
                 <FolderSearch />
-                Finder
+                {t(isWindows ? 'inspector:project.explorerShort' : 'inspector:project.finderShort')}
               </button>
               <button onClick={() => api.terminal(p.path).catch(fail)} title={t('inspector:project.terminalTitle')}>
                 <Terminal />

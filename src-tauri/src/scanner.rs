@@ -1,10 +1,11 @@
-use crate::{git_inspector, ide_links, models::*};
+use crate::{git_inspector, ide_links, models::*, platform};
 use rayon::prelude::*;
+#[cfg(unix)]
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs::{self, OpenOptions},
     io::{self, Read},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::{LazyLock, Mutex},
     time::UNIX_EPOCH,
@@ -29,28 +30,60 @@ pub fn metadata_text(dir: &Path, name: &str, limit: u64) -> Option<String> {
         return None;
     }
     let path = dir.join(name);
-    let m = path.symlink_metadata().ok()?;
-    if !m.is_file() || m.nlink() != 1 {
-        return None;
-    }
-    // Also reject directory components swapped for symlinks after discovery.
-    #[cfg(target_os = "macos")]
-    let nofollow = libc::O_NOFOLLOW_ANY;
-    #[cfg(not(target_os = "macos"))]
-    let nofollow = libc::O_NOFOLLOW;
-    let f = OpenOptions::new()
-        .read(true)
-        .custom_flags(nofollow | libc::O_NONBLOCK)
-        .open(path)
-        .ok()?;
-    let opened = f.metadata().ok()?;
-    if !opened.is_file()
-        || opened.nlink() != 1
-        || opened.dev() != m.dev()
-        || opened.ino() != m.ino()
-    {
-        return None;
-    }
+    #[cfg(unix)]
+    let f = {
+        let m = path.symlink_metadata().ok()?;
+        if !m.is_file() || m.nlink() != 1 {
+            return None;
+        }
+        // Also reject directory components swapped for symlinks after discovery.
+        #[cfg(target_os = "macos")]
+        let nofollow = libc::O_NOFOLLOW_ANY;
+        #[cfg(not(target_os = "macos"))]
+        let nofollow = libc::O_NOFOLLOW;
+        let f = OpenOptions::new()
+            .read(true)
+            .custom_flags(nofollow | libc::O_NONBLOCK)
+            .open(path)
+            .ok()?;
+        let opened = f.metadata().ok()?;
+        if !opened.is_file()
+            || opened.nlink() != 1
+            || opened.dev() != m.dev()
+            || opened.ino() != m.ino()
+        {
+            return None;
+        }
+        f
+    };
+    #[cfg(windows)]
+    let f = {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        let m = path.symlink_metadata().ok()?;
+        if platform::is_symlink_or_reparse(&m) || !m.is_file() {
+            return None;
+        }
+        if dir
+            .ancestors()
+            .any(|a| a.symlink_metadata().is_ok_and(|am| platform::is_symlink_or_reparse(&am)))
+        {
+            return None;
+        }
+        let f = OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&path)
+            .ok()?;
+        let opened = f.metadata().ok()?;
+        if platform::is_symlink_or_reparse(&opened)
+            || !opened.is_file()
+            || !platform::is_independent_regular_file(&f)
+        {
+            return None;
+        }
+        f
+    };
     let mut buf = vec![];
     f.take(limit).read_to_end(&mut buf).ok()?;
     Some(String::from_utf8_lossy(&buf).into_owned())
@@ -425,7 +458,7 @@ pub fn scan_with_ide_index(
             .collect::<Vec<_>>()
             .into_iter()
             .rev()
-            .any(|p| p.symlink_metadata().is_ok_and(|m| m.is_symlink()))
+            .any(|p| p.symlink_metadata().is_ok_and(|m| platform::is_symlink_or_reparse(&m)))
         {
             warnings.push(ScanWarning {
                 path: root.path.clone(),

@@ -13,6 +13,7 @@ const common = {
     close: 'Close',
     closeNotice: 'Dismiss notification',
     revealInFinder: 'Reveal in Finder',
+    revealInExplorer: 'Reveal in Explorer',
   },
   views: {
     overview: 'Overview',
@@ -210,6 +211,8 @@ const common = {
     resultSummary_other: '{{count}} log entries · {{size}} reclaimable',
     previewNote:
       'This is a dry run; no files will be changed. Cleanup items go to the macOS Trash and can be restored from Finder.',
+    previewNoteWin:
+      'This is a dry run; no files will be changed. Cleanup items go to the Recycle Bin and can be restored from Explorer.',
     rescanning: 'Rescanning and verifying paths…',
     conflicts: 'Resolve all conflicts first.',
     removeConflicts: 'Remove all conflicting items',
@@ -273,6 +276,7 @@ const common = {
   },
   openButtons: {
     finder: 'Reveal in Finder',
+    explorer: 'Reveal in Explorer',
     terminal: 'Open in Terminal',
     ide: 'Open in IDE',
     noIde: 'No IDE detected',

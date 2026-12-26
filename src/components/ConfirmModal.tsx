@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { ArrowRight, RefreshCw, X, ShieldCheck, LoaderCircle, FileDown, AppWindow } from 'lucide-react'
 import type { ExecutionReport, PlannedAction } from '../types'
 import { api, decodeIpcError } from '../lib/api'
+import { isWindows } from '../lib/platform'
 import { actions, bytes, ideLinkStatus, sum } from '../lib/format'
 import { useWorkspace } from '../lib/workspace'
 import { Dialog, RiskTags } from './Common'
@@ -115,7 +116,7 @@ export function ConfirmModal() {
           <>
             <p className="row muted">
               <ShieldCheck />
-              {t('common:confirm.previewNote')}
+              {t(isWindows ? 'common:confirm.previewNoteWin' : 'common:confirm.previewNote')}
             </p>
             {!report && !error && (
               <p className="row">

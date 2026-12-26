@@ -1,7 +1,7 @@
 use crate::{
     ai_analyzer as ai, executor, git_inspector, github_repos, i18n_err, ide_links,
     models::*,
-    scanner,
+    platform, scanner,
     store::{self, Store},
 };
 use anyhow::{ensure, Result};
@@ -260,7 +260,7 @@ pub(crate) fn readme(s: &Store, id: &str) -> Result<String> {
             ))
         })?;
     ensure!(
-        p.path.canonicalize()? == p.path,
+        platform::canonicalize_clean(&p.path)? == platform::strip_verbatim_prefix(&p.path),
         "{}",
         i18n_err::msg("cmd.projectPathChanged", "Project path changed; scan again")
     );
@@ -472,42 +472,217 @@ pub async fn verify_github_forks() -> Reply<Vec<ProjectRecord>> {
     .await
 }
 
+#[cfg(windows)]
+fn find_windows_jetbrains_exe(
+    roots: &[PathBuf],
+    prefixes: &[&str],
+    exclude: Option<&str>,
+    exe_name: &str,
+) -> Option<PathBuf> {
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
+        let mut dirs: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                let Some(name) = p.file_name().and_then(|s| s.to_str()) else {
+                    return false;
+                };
+                if exclude.is_some_and(|ex| name.to_ascii_lowercase().contains(&ex.to_ascii_lowercase())) {
+                    return false;
+                }
+                prefixes
+                    .iter()
+                    .any(|pre| name.to_ascii_lowercase().starts_with(&pre.to_ascii_lowercase()))
+            })
+            .collect();
+        dirs.sort();
+        dirs.reverse();
+        for dir in dirs {
+            let candidate = dir.join("bin").join(exe_name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
 #[tauri::command]
 pub fn detect_ides() -> Reply<Vec<IdeInfo>> {
-    let s = Store::local().map_err(error)?;
-    let mut result = vec![];
-    for name in [
-        "IntelliJ IDEA",
-        "IntelliJ IDEA CE",
-        "WebStorm",
-        "PyCharm",
-        "PyCharm CE",
-        "GoLand",
-        "Visual Studio Code",
-        "Cursor",
-        "RustRover",
-        "CLion",
-        "Rider",
-        "Android Studio",
-        "Xcode",
-    ] {
-        for root in [
-            PathBuf::from("/Applications"),
-            s.home.join("Applications"),
-            s.home.join("Applications/JetBrains Toolbox"),
+    #[cfg(target_os = "macos")]
+    {
+        let s = Store::local().map_err(error)?;
+        let mut result = vec![];
+        for name in [
+            "IntelliJ IDEA",
+            "IntelliJ IDEA CE",
+            "WebStorm",
+            "PyCharm",
+            "PyCharm CE",
+            "GoLand",
+            "Visual Studio Code",
+            "Cursor",
+            "RustRover",
+            "CLion",
+            "Rider",
+            "Android Studio",
+            "Xcode",
         ] {
-            let path = root.join(format!("{name}.app"));
-            if path.is_dir() {
+            for root in [
+                PathBuf::from("/Applications"),
+                s.home.join("Applications"),
+                s.home.join("Applications/JetBrains Toolbox"),
+            ] {
+                let path = root.join(format!("{name}.app"));
+                if path.is_dir() {
+                    result.push(IdeInfo {
+                        name: name.into(),
+                        path,
+                    });
+                    break;
+                }
+            }
+        }
+        Ok(result)
+    }
+    #[cfg(windows)]
+    {
+        let s = Store::local().map_err(error)?;
+        let local_app_data = std::env::var_os("LOCALAPPDATA")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| s.home.join("AppData").join("Local"));
+        let local_programs = local_app_data.join("Programs");
+        let prog_files = std::env::var_os("ProgramFiles")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+        let prog_files_x86 = std::env::var_os("ProgramFiles(x86)")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"));
+
+        let mut result = Vec::new();
+        let mut push_first = |name: &str, candidates: &[PathBuf]| {
+            if let Some(found) = candidates.iter().find(|p| p.is_file()) {
+                result.push(IdeInfo {
+                    name: name.into(),
+                    path: found.clone(),
+                });
+            }
+        };
+
+        let jb_roots = [local_programs.clone(), prog_files.join("JetBrains")];
+        for (name, prefixes, exclude, exe) in [
+            (
+                "IntelliJ IDEA",
+                &["IntelliJ IDEA Ultimate", "IntelliJ IDEA"][..],
+                Some("Community"),
+                "idea64.exe",
+            ),
+            (
+                "IntelliJ IDEA CE",
+                &["IntelliJ IDEA Community"][..],
+                None,
+                "idea64.exe",
+            ),
+            ("WebStorm", &["WebStorm"][..], None, "webstorm64.exe"),
+            (
+                "PyCharm",
+                &["PyCharm Professional", "PyCharm"][..],
+                Some("Community"),
+                "pycharm64.exe",
+            ),
+            (
+                "PyCharm CE",
+                &["PyCharm Community"][..],
+                None,
+                "pycharm64.exe",
+            ),
+            ("GoLand", &["GoLand"][..], None, "goland64.exe"),
+            ("RustRover", &["RustRover"][..], None, "rustrover64.exe"),
+            ("CLion", &["CLion"][..], None, "clion64.exe"),
+            (
+                "Rider",
+                &["JetBrains Rider", "Rider"][..],
+                None,
+                "rider64.exe",
+            ),
+        ] {
+            if let Some(path) = find_windows_jetbrains_exe(&jb_roots, prefixes, exclude, exe) {
                 result.push(IdeInfo {
                     name: name.into(),
                     path,
                 });
-                break;
             }
         }
+
+        push_first(
+            "Visual Studio Code",
+            &[
+                local_programs.join(r"Microsoft VS Code\Code.exe"),
+                prog_files.join(r"Microsoft VS Code\Code.exe"),
+                prog_files_x86.join(r"Microsoft VS Code\Code.exe"),
+            ],
+        );
+        push_first(
+            "Cursor",
+            &[
+                local_programs.join(r"cursor\Cursor.exe"),
+                local_programs.join(r"Cursor\Cursor.exe"),
+                prog_files.join(r"Cursor\Cursor.exe"),
+            ],
+        );
+        push_first(
+            "Windsurf",
+            &[
+                local_programs.join(r"Windsurf\Windsurf.exe"),
+                prog_files.join(r"Windsurf\Windsurf.exe"),
+            ],
+        );
+        push_first(
+            "Trae",
+            &[
+                local_programs.join(r"Trae\Trae.exe"),
+                local_programs.join(r"Trae CN\Trae CN.exe"),
+                prog_files.join(r"Trae\Trae.exe"),
+            ],
+        );
+        push_first(
+            "Orca",
+            &[
+                local_programs.join(r"Orca\Orca.exe"),
+                local_app_data.join(r"Orca\Orca.exe"),
+                prog_files.join(r"Orca\Orca.exe"),
+            ],
+        );
+
+        if let Some(studio) = [
+            prog_files.join(r"Android\Android Studio\bin\studio64.exe"),
+            local_programs.join(r"Android Studio\bin\studio64.exe"),
+        ]
+        .into_iter()
+        .find(|p| p.is_file())
+        .or_else(|| find_windows_jetbrains_exe(&jb_roots, &["Android Studio"], None, "studio64.exe"))
+        {
+            result.push(IdeInfo {
+                name: "Android Studio".into(),
+                path: studio,
+            });
+        }
+
+        Ok(result)
     }
-    Ok(result)
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
+    {
+        Ok(vec![])
+    }
 }
+
+#[cfg(target_os = "macos")]
 fn open(args: &[&str], path: PathBuf) -> Reply<()> {
     let dir = path.canonicalize().map_err(error)?;
     if !dir.is_dir() && !(args == ["-R"] && dir.is_file()) {
@@ -524,39 +699,158 @@ fn open(args: &[&str], path: PathBuf) -> Reply<()> {
     }
     Ok(())
 }
+
 #[tauri::command]
 pub fn reveal_in_finder(path: PathBuf) -> Reply<()> {
-    open(&["-R"], path)
+    #[cfg(target_os = "macos")]
+    {
+        open(&["-R"], path)
+    }
+    #[cfg(windows)]
+    {
+        let target = platform::canonicalize_clean(&path).map_err(error)?;
+        if !target.is_dir() && !target.is_file() {
+            return Err(i18n_err::msg("cmd.chooseProjectDir", "Choose a project folder"));
+        }
+        Command::new("explorer.exe")
+            .arg(format!("/select,{}", target.to_string_lossy()))
+            .spawn()
+            .map_err(error)?;
+        Ok(())
+    }
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
+    {
+        let target = platform::canonicalize_clean(&path).map_err(error)?;
+        let dir = if target.is_dir() {
+            target
+        } else {
+            target
+                .parent()
+                .map(PathBuf::from)
+                .ok_or_else(|| i18n_err::msg("cmd.chooseProjectDir", "Choose a project folder"))?
+        };
+        Command::new("xdg-open").arg(dir).spawn().map_err(error)?;
+        Ok(())
+    }
 }
+
 #[tauri::command]
 pub fn open_in_terminal(path: PathBuf) -> Reply<()> {
-    open(&["-a", "Terminal"], path)
+    #[cfg(target_os = "macos")]
+    {
+        open(&["-a", "Terminal"], path)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+        let dir = platform::canonicalize_clean(&path).map_err(error)?;
+        if !dir.is_dir() {
+            return Err(i18n_err::msg("cmd.chooseProjectDir", "Choose a project folder"));
+        }
+        if let Some(wt) = platform::find_in_path("wt.exe") {
+            Command::new(wt).arg("-d").arg(&dir).spawn().map_err(error)?;
+            return Ok(());
+        }
+        if Command::new("powershell.exe")
+            .current_dir(&dir)
+            .creation_flags(CREATE_NEW_CONSOLE)
+            .spawn()
+            .is_err()
+        {
+            Command::new("cmd.exe")
+                .current_dir(&dir)
+                .creation_flags(CREATE_NEW_CONSOLE)
+                .spawn()
+                .map_err(error)?;
+        }
+        Ok(())
+    }
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
+    {
+        let dir = platform::canonicalize_clean(&path).map_err(error)?;
+        if !dir.is_dir() {
+            return Err(i18n_err::msg("cmd.chooseProjectDir", "Choose a project folder"));
+        }
+        Command::new("x-terminal-emulator")
+            .current_dir(&dir)
+            .spawn()
+            .map_err(error)?;
+        Ok(())
+    }
 }
+
 #[tauri::command]
 pub fn open_in_ide(path: PathBuf, ide: String) -> Reply<()> {
-    let app = detect_ides()?
-        .into_iter()
-        .find(|i| i.name == ide)
-        .ok_or_else(|| i18n_err::msg("cmd.ideNotFound", "IDE not detected"))?;
-    let app_path = app
-        .path
-        .to_str()
-        .ok_or_else(|| i18n_err::msg("cmd.invalidIdePath", "Invalid IDE path"))?;
-    open(&["-a", app_path], path)
+    #[cfg(target_os = "macos")]
+    {
+        let app = detect_ides()?
+            .into_iter()
+            .find(|i| i.name == ide)
+            .ok_or_else(|| i18n_err::msg("cmd.ideNotFound", "IDE not detected"))?;
+        let app_path = app
+            .path
+            .to_str()
+            .ok_or_else(|| i18n_err::msg("cmd.invalidIdePath", "Invalid IDE path"))?;
+        open(&["-a", app_path], path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let dir = platform::canonicalize_clean(&path).map_err(error)?;
+        if !dir.is_dir() {
+            return Err(i18n_err::msg("cmd.chooseProjectDir", "Choose a project folder"));
+        }
+        let app = detect_ides()?
+            .into_iter()
+            .find(|i| i.name == ide)
+            .ok_or_else(|| i18n_err::msg("cmd.ideNotFound", "IDE not detected"))?;
+        Command::new(&app.path)
+            .arg(&dir)
+            .spawn()
+            .map_err(error)?;
+        Ok(())
+    }
 }
+
 #[tauri::command]
 pub fn open_privacy_settings() -> Reply<()> {
-    let status = Command::new("/usr/bin/open")
-        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")
-        .status()
-        .map_err(error)?;
-    if !status.success() {
-        return Err(i18n_err::msg(
+    #[cfg(target_os = "macos")]
+    {
+        let status = Command::new("/usr/bin/open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")
+            .status()
+            .map_err(error)?;
+        if !status.success() {
+            return Err(i18n_err::msg(
+                "cmd.privacyOpenFailed",
+                "Unable to open Privacy Settings",
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("rundll32.exe");
+        platform::configure_bg_command(&mut cmd);
+        let status = cmd
+            .args(["url.dll,FileProtocolHandler", "ms-settings:privacy"])
+            .status()
+            .map_err(error)?;
+        if !status.success() {
+            return Err(i18n_err::msg(
+                "cmd.privacyOpenFailed",
+                "Unable to open Privacy Settings",
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
+    {
+        Err(i18n_err::msg(
             "cmd.privacyOpenFailed",
             "Unable to open Privacy Settings",
-        ));
+        ))
     }
-    Ok(())
 }
 
 // ---------- Phase 10: GitHub Cloud Repo Asset Library ----------
@@ -865,12 +1159,39 @@ pub fn open_external_url(url: String) -> Reply<()> {
             "Only http:// or https:// links are allowed",
         ));
     }
-    let status = Command::new("/usr/bin/open")
-        .arg(parsed.as_str())
-        .status()
-        .map_err(error)?;
-    if !status.success() {
-        return Err(i18n_err::msg("cmd.browserOpenFailed", "Failed to open browser"));
+    #[cfg(target_os = "macos")]
+    {
+        let status = Command::new("/usr/bin/open")
+            .arg(parsed.as_str())
+            .status()
+            .map_err(error)?;
+        if !status.success() {
+            return Err(i18n_err::msg("cmd.browserOpenFailed", "Failed to open browser"));
+        }
+        Ok(())
     }
-    Ok(())
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("rundll32.exe");
+        platform::configure_bg_command(&mut cmd);
+        let status = cmd
+            .args(["url.dll,FileProtocolHandler", parsed.as_str()])
+            .status()
+            .map_err(error)?;
+        if !status.success() {
+            return Err(i18n_err::msg("cmd.browserOpenFailed", "Failed to open browser"));
+        }
+        Ok(())
+    }
+    #[cfg(all(not(target_os = "macos"), not(windows)))]
+    {
+        let status = Command::new("xdg-open")
+            .arg(parsed.as_str())
+            .status()
+            .map_err(error)?;
+        if !status.success() {
+            return Err(i18n_err::msg("cmd.browserOpenFailed", "Failed to open browser"));
+        }
+        Ok(())
+    }
 }

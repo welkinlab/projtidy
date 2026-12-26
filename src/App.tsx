@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { LoaderCircle, ShieldCheck, X, CheckCircle2, AlertCircle, FolderSearch } from 'lucide-react'
 import { PANEL_LIMITS, useController, Workspace } from './lib/workspace'
 import { api } from './lib/api'
+import { isWindows } from './lib/platform'
 import { translate } from './i18n'
 import { time, views } from './lib/format'
 import { Sidebar } from './components/Sidebar'
@@ -40,6 +41,7 @@ export default function App() {
     <Workspace.Provider value={app}>
       <div
         className={'shell ' + (!app.left ? 'no-left' : '')}
+        data-platform={isWindows ? 'windows' : 'macos'}
         style={
           {
             '--left-width': app.leftWidth + 'px',
@@ -139,7 +141,7 @@ export default function App() {
                 <code>{notice.path}</code>
                 <button className="link" onClick={() => api.reveal(notice.path!).catch(app.fail)}>
                   <FolderSearch />
-                  {t('common:app.revealInFinder')}
+                  {t(isWindows ? 'common:app.revealInExplorer' : 'common:app.revealInFinder')}
                 </button>
               </>
             )}

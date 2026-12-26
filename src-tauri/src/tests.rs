@@ -1,12 +1,13 @@
 use super::{
     ai_analyzer as ai, executor, git_inspector, ide_links,
     models::*,
-    scanner,
+    platform, scanner,
     store::{self, Store},
 };
+#[cfg(unix)]
+use std::os::unix::fs::{symlink, PermissionsExt};
 use std::{
     fs,
-    os::unix::fs::{symlink, PermissionsExt},
     path::{Path, PathBuf},
     process::Command,
     time::{Duration, UNIX_EPOCH},
@@ -23,7 +24,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let t = tempdir().unwrap();
-        let home = t.path().canonicalize().unwrap();
+        let home = platform::canonicalize_clean(t.path()).unwrap();
         let root = home.join("IdeaProjects");
         let p = root.join("中文项目");
         fs::create_dir_all(&p).unwrap();
@@ -58,7 +59,7 @@ impl Fixture {
         }
     }
     fn dest(&self) -> PathBuf {
-        self.c.target_dir.join("active/中文项目")
+        self.c.target_dir.join("active").join("中文项目")
     }
 }
 fn mkdir(p: impl AsRef<Path>) {
@@ -94,6 +95,7 @@ fn protected_paths_traversal_and_symlinks() {
         }
         assert!(executor::guard(&f.s, &c, &p).is_err(), "{sub}");
     }
+    #[cfg(unix)]
     for path in [
         PathBuf::from("/"),
         PathBuf::from("~"),
@@ -101,12 +103,29 @@ fn protected_paths_traversal_and_symlinks() {
     ] {
         assert!(executor::guard(&f.s, &f.c, &path).is_err());
     }
-    let link = f.root.join("link");
-    symlink(&f.p, &link).unwrap();
-    assert!(executor::guard(&f.s, &f.c, &link).is_err());
+    #[cfg(windows)]
+    for path in [
+        PathBuf::from(r"C:\"),
+        PathBuf::from(r"C:\Windows"),
+        PathBuf::from(r"c:\windows"),
+        PathBuf::from(r"C:\Program Files"),
+        PathBuf::from(r"C:\Program Files (x86)"),
+        PathBuf::from(r"C:\ProgramData"),
+        PathBuf::from("~"),
+        f.p.join("../中文项目"),
+    ] {
+        assert!(executor::guard(&f.s, &f.c, &path).is_err(), "{path:?}");
+    }
+    #[cfg(unix)]
+    {
+        let link = f.root.join("link");
+        symlink(&f.p, &link).unwrap();
+        assert!(executor::guard(&f.s, &f.c, &link).is_err());
+    }
     assert_eq!(f.scan().projects.len(), 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn guard_skips_unrelated_tcc_paths_even_when_configured() {
     let f = Fixture::new();
@@ -160,6 +179,7 @@ fn guard_skips_unrelated_tcc_paths_even_when_configured() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn guard_preserves_custom_symlink_and_same_tcc_root_checks() {
     let mut f = Fixture::new();
@@ -192,6 +212,7 @@ fn guard_preserves_custom_symlink_and_same_tcc_root_checks() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn guard_maps_protected_paths_under_a_symlinked_home() {
     let mut f = Fixture::new();
@@ -292,6 +313,7 @@ fn artifacts_require_stack_and_nested_projects_stay_together() {
         fs::write(path.join(file), "").unwrap();
     }
     mkdir(f.p.join("plain/.git"));
+    #[cfg(unix)]
     symlink(&f.p, f.p.join("cycle")).unwrap();
     let report = f.scan();
     assert_eq!(report.projects.len(), 1);
@@ -363,14 +385,15 @@ fn normalize_and_group_by_remote_or_suffix() {
 #[test]
 fn git_status_no_index_lock_and_no_remote_credentials() {
     let f = Fixture::new();
+    let hooks_cfg = format!("core.hooksPath={}", platform::git_null_hooks_path());
     let git = |args: &[&str]| {
-        assert!(Command::new("/usr/bin/git")
+        assert!(Command::new(platform::find_git())
             .arg("-C")
             .arg(&f.p)
             .arg("--no-optional-locks")
             .args([
                 "-c",
-                "core.hooksPath=/dev/null",
+                &hooks_cfg,
                 "-c",
                 "commit.gpgsign=false",
                 "-c",
@@ -411,6 +434,7 @@ fn limited_ai_brief_rejects_sensitive_readme_and_symlink() {
     for n in [".env", "README.db", "README.key"] {
         fs::write(f.p.join(n), "TOP_SECRET").unwrap();
     }
+    #[cfg(unix)]
     symlink(f.p.join(".env"), f.p.join("README")).unwrap();
     fs::write(f.p.join("README.md"), "项目描述".repeat(900)).unwrap();
     let brief = ai::brief(&f.scan().projects[0]).unwrap().brief;
@@ -575,9 +599,12 @@ fn ai_rejects_artifacts_links_sensitive_files_and_credential_lines() {
     ] {
         fs::write(outside.join(file), "<title>Forbidden</title>").unwrap();
     }
-    symlink(&outside, f.p.join("public")).unwrap();
-    symlink(&outside, f.p.join("src/popup")).unwrap();
-    symlink(outside.join("main.py"), f.p.join("main.py")).unwrap();
+    #[cfg(unix)]
+    {
+        symlink(&outside, f.p.join("public")).unwrap();
+        symlink(&outside, f.p.join("src/popup")).unwrap();
+        symlink(outside.join("main.py"), f.p.join("main.py")).unwrap();
+    }
     fs::hard_link(outside.join("README.md"), f.p.join("README.md")).unwrap();
     let mut lines = String::from("上传凭证\n");
     for key in [
@@ -765,6 +792,7 @@ fn secrets_are_private_and_isolated_by_provider_and_endpoint() {
     for (i, ai) in accounts.iter().enumerate() {
         assert_eq!(f.s.key(ai).unwrap(), None);
         f.s.set_key(ai, Some(format!(" fake-secret-{i} "))).unwrap();
+        #[cfg(unix)]
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600
@@ -796,6 +824,7 @@ fn secrets_are_private_and_isolated_by_provider_and_endpoint() {
     assert!(!f.s.dir.join("actions-log.jsonl").exists());
     assert!(!f.s.dir.join("inventory-cache.json").exists());
     for (i, ai) in accounts.iter().enumerate() {
+        #[cfg(unix)]
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600
@@ -819,13 +848,18 @@ fn secrets_reject_links_and_non_regular_files() {
         assert!(f.s.set_key(&f.c.ai, Some("new-key".into())).is_err());
         assert!(f.s.set_key(&f.c.ai, None).is_err());
     };
-    symlink(&target, &path).unwrap();
-    reject();
-    assert!(!target.exists());
+    #[cfg(unix)]
+    {
+        symlink(&target, &path).unwrap();
+        reject();
+        assert!(!target.exists());
+        fs::write(&target, original).unwrap();
+        reject();
+        assert!(path.is_symlink());
+        fs::remove_file(&path).unwrap();
+    }
+    #[cfg(not(unix))]
     fs::write(&target, original).unwrap();
-    reject();
-    assert!(path.is_symlink());
-    fs::remove_file(&path).unwrap();
     fs::hard_link(&target, &path).unwrap();
     reject();
     assert_eq!(fs::read_to_string(&target).unwrap(), original);
@@ -898,9 +932,10 @@ fn move_undo_and_index_with_audit() {
     assert!(log.undoable);
     let index = executor::index(&f.s).unwrap();
     assert_eq!(index, f.c.target_dir.join("INDEX.md"));
+    let expected_rel = Path::new("active").join("中文项目");
     assert!(fs::read_to_string(index)
         .unwrap()
-        .contains("active/中文项目"));
+        .contains(&*expected_rel.to_string_lossy()));
     mkdir(&f.p);
     assert!(executor::undo(&f.s, &log.id).is_err());
     fs::rename(&f.p, f.root.join("占位")).unwrap();
@@ -947,11 +982,11 @@ fn permission_denied_and_bad_root_do_not_hide_other_results() {
     let mut f = Fixture::new();
     let path = f.s.home.join("Desktop");
     let mut warnings = vec![];
-    scanner::warn(
-        &mut warnings,
-        &path,
-        std::io::Error::from_raw_os_error(libc::EPERM),
-    );
+    #[cfg(unix)]
+    let perm_err = std::io::Error::from_raw_os_error(libc::EPERM);
+    #[cfg(windows)]
+    let perm_err = std::io::Error::from_raw_os_error(5);
+    scanner::warn(&mut warnings, &path, perm_err);
     assert_eq!(warnings[0].kind, WarningKind::PermissionDenied);
     assert_eq!(warnings[0].path, path);
     f.c.scan_roots.push(ScanRoot {
@@ -968,14 +1003,18 @@ fn permission_denied_and_bad_root_do_not_hide_other_results() {
 #[test]
 fn cross_volume_copy_step_verifies_tree_without_trashing() {
     let f = Fixture::new();
+    mkdir(f.p.join("nested"));
+    fs::write(f.p.join("nested/note.txt"), "hello").unwrap();
+    #[cfg(unix)]
     symlink("package.json", f.p.join("relative")).unwrap();
     let to = f.s.home.join("复制目标");
     executor::copy_verified(&f.p, &to).unwrap();
+    #[cfg(unix)]
     assert_eq!(
         fs::read_link(to.join("relative")).unwrap(),
         Path::new("package.json")
     );
-    assert!(f.p.exists() && to.join("package.json").is_file());
+    assert!(f.p.exists() && to.join("package.json").is_file() && to.join("nested/note.txt").is_file());
     assert!(executor::copy_verified(&f.p, &to).is_err());
 }
 #[test]
@@ -1141,6 +1180,7 @@ fn quick_look_readme_is_bounded_and_rejects_links() {
     assert_eq!(read(), "");
     let secret = f.p.join(".env");
     fs::write(&secret, "PRIVATE").unwrap();
+    #[cfg(unix)]
     symlink(&secret, f.p.join("README.md")).unwrap();
     fs::hard_link(&secret, f.p.join("README.txt")).unwrap();
     fs::write(f.p.join("README.key"), "PRIVATE").unwrap();
@@ -1321,14 +1361,15 @@ fn classify_origin_all_branches() {
 #[test]
 fn git_inspect_origin_owner_upstream_and_author_ratio() {
     let f = Fixture::new();
+    let hooks_cfg = format!("core.hooksPath={}", platform::git_null_hooks_path());
     let git = |name: &str, email: &str, args: &[&str]| {
-        assert!(Command::new("/usr/bin/git")
+        assert!(Command::new(platform::find_git())
             .arg("-C")
             .arg(&f.p)
             .arg("--no-optional-locks")
             .args([
                 "-c",
-                "core.hooksPath=/dev/null",
+                &hooks_cfg,
                 "-c",
                 "commit.gpgsign=false",
                 "-c",
@@ -1401,14 +1442,15 @@ fn git_inspect_origin_owner_upstream_and_author_ratio() {
 #[test]
 fn git_inspect_empty_local_identity_leaves_author_stats_none() {
     let f = Fixture::new();
+    let hooks_cfg = format!("core.hooksPath={}", platform::git_null_hooks_path());
     let git = |args: &[&str]| {
-        assert!(Command::new("/usr/bin/git")
+        assert!(Command::new(platform::find_git())
             .arg("-C")
             .arg(&f.p)
             .arg("--no-optional-locks")
             .args([
                 "-c",
-                "core.hooksPath=/dev/null",
+                &hooks_cfg,
                 "-c",
                 "commit.gpgsign=false",
                 "-c",
@@ -1471,14 +1513,15 @@ fn meta_origin_override_set_clear_and_rescan_keeps() {
 #[test]
 fn rescan_inherits_github_fork_when_remote_matches() {
     let f = Fixture::new();
+    let hooks_cfg = format!("core.hooksPath={}", platform::git_null_hooks_path());
     let git = |args: &[&str]| {
-        assert!(Command::new("/usr/bin/git")
+        assert!(Command::new(platform::find_git())
             .arg("-C")
             .arg(&f.p)
             .arg("--no-optional-locks")
             .args([
                 "-c",
-                "core.hooksPath=/dev/null",
+                &hooks_cfg,
                 "-c",
                 "commit.gpgsign=false"
             ])
@@ -1824,7 +1867,7 @@ fn orca_json_parse_filters_hidden_and_flags_active_agents() {
 
     // Scanner flags HasActiveIdeSession when a matched Orca link has active_agents > 0
     let dir = tempfile::tempdir().unwrap();
-    let base = dir.path().canonicalize().unwrap();
+    let base = platform::canonicalize_clean(dir.path()).unwrap();
     let root_dir = base.join("projects");
     let proj_dir = root_dir.join("active-orca");
     mkdir(&proj_dir);
@@ -2151,13 +2194,16 @@ fn github_clone_dest_rejects_cleanup_existing_and_symlink() {
     );
 
     // Symlink parent rejected
-    let real_lab = f.s.home.join("real-lab");
-    mkdir(&real_lab);
-    mkdir(&f.c.target_dir);
-    symlink(&real_lab, f.c.target_dir.join("lab")).unwrap();
-    assert!(
-        super::github_repos::resolve_clone_dest(&f.c, "demo-new/other", Category::Lab).is_err()
-    );
+    #[cfg(unix)]
+    {
+        let real_lab = f.s.home.join("real-lab");
+        mkdir(&real_lab);
+        mkdir(&f.c.target_dir);
+        symlink(&real_lab, f.c.target_dir.join("lab")).unwrap();
+        assert!(
+            super::github_repos::resolve_clone_dest(&f.c, "demo-new/other", Category::Lab).is_err()
+        );
+    }
 }
 
 #[test]
@@ -2188,7 +2234,7 @@ fn store_github_cache_defaults_empty_and_persists_atomically() {
 // ---------- Phase 11: Sync Diff & Safe Push (local bare repo only) ----------
 
 fn run_git_ok(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("/usr/bin/git")
+    let out = Command::new(platform::find_git())
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -2211,13 +2257,13 @@ fn run_git_ok(dir: &Path, args: &[&str]) -> String {
 
 fn setup_bare_and_clone() -> (TempDir, PathBuf, PathBuf, GithubRepoRecord) {
     let tmp = tempdir().unwrap();
-    let base = tmp.path().canonicalize().unwrap();
+    let base = platform::canonicalize_clean(tmp.path()).unwrap();
     let bare = base.join("remote.git");
     let work = base.join("demo-app");
     fs::create_dir_all(&bare).unwrap();
     run_git_ok(&bare, &["init", "--bare", "-b", "main"]);
 
-    let clone_out = Command::new("/usr/bin/git")
+    let clone_out = Command::new(platform::find_git())
         .args(["clone", bare.to_str().unwrap(), work.to_str().unwrap()])
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
@@ -2347,8 +2393,8 @@ fn github_sync_no_upstream_first_push_sets_tracking() {
 #[test]
 fn github_sync_behind_and_diverged_block_push() {
     let (tmp, bare, work, repo) = setup_bare_and_clone();
-    let other = tmp.path().canonicalize().unwrap().join("other-clone");
-    let clone_out = Command::new("/usr/bin/git")
+    let other = platform::canonicalize_clean(tmp.path()).unwrap().join("other-clone");
+    let clone_out = Command::new(platform::find_git())
         .args(["clone", bare.to_str().unwrap(), other.to_str().unwrap()])
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
@@ -2468,7 +2514,7 @@ fn github_push_updates_store_caches_and_logs() {
     let work = f.root.join("demo-app");
     fs::create_dir_all(&bare).unwrap();
     run_git_ok(&bare, &["init", "--bare", "-b", "main"]);
-    let clone_out = Command::new("/usr/bin/git")
+    let clone_out = Command::new(platform::find_git())
         .args(["clone", bare.to_str().unwrap(), work.to_str().unwrap()])
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
@@ -2804,4 +2850,76 @@ fn structured_ipc_errors_round_trip_and_extract_outer_context() {
     let wrapped = anyhow::anyhow!("outer context: {raw}: underlying io error").to_string();
     assert_eq!(super::i18n_err::extract(&wrapped), raw);
     assert_eq!(super::i18n_err::extract("plain error"), "plain error");
+}
+
+#[test]
+fn platform_helpers_verbatim_hooks_and_path_normalization() {
+    assert_eq!(
+        platform::strip_verbatim_prefix_str(r"\\?\C:\Users\Alice\Projects\demo"),
+        r"C:\Users\Alice\Projects\demo"
+    );
+    assert_eq!(
+        platform::strip_verbatim_prefix_str(r"\\?\UNC\srv\share\Projects\demo"),
+        r"\\srv\share\Projects\demo"
+    );
+    assert_eq!(
+        platform::strip_verbatim_prefix_str("/Users/alice/Projects/demo"),
+        "/Users/alice/Projects/demo"
+    );
+
+    #[cfg(windows)]
+    {
+        assert_eq!(platform::git_null_hooks_path(), "NUL");
+        assert_eq!(
+            platform::strip_verbatim_prefix(Path::new(r"\\?\C:\Users\Alice\demo")),
+            PathBuf::from(r"C:\Users\Alice\demo")
+        );
+    }
+    #[cfg(not(windows))]
+    {
+        assert_eq!(platform::git_null_hooks_path(), "/dev/null");
+        assert_eq!(
+            platform::strip_verbatim_prefix(Path::new("/Users/alice/demo")),
+            PathBuf::from("/Users/alice/demo")
+        );
+    }
+
+    assert!(!platform::find_git().as_os_str().is_empty());
+    let home = Path::new("/Users/alice");
+    let app_dir = platform::app_data_dir(home, "com.projtidy.desktop");
+    assert!(app_dir.to_string_lossy().contains("com.projtidy.desktop"));
+
+    // Cross-platform norm_path_str and decode_file_uri checks
+    assert_eq!(ide_links::norm_path_str("/"), "/");
+    assert_eq!(ide_links::norm_path_str("/tmp/ws/live-proj/"), "/tmp/ws/live-proj");
+    assert_eq!(
+        ide_links::norm_path_str(r"\\?\c:\Users\Alice\Projects\demo\"),
+        "C:/Users/Alice/Projects/demo"
+    );
+    assert_eq!(
+        ide_links::norm_path_str(r"C:\"),
+        "C:/"
+    );
+    assert_eq!(
+        ide_links::norm_path_str(r"\\?\UNC\server\share\repo\"),
+        "//server/share/repo"
+    );
+    assert_eq!(
+        ide_links::decode_file_uri("file:///c%3A/Users/Alice/Projects/%E4%B8%AD%E6%96%87/"),
+        Some("C:/Users/Alice/Projects/中文".into())
+    );
+    assert_eq!(
+        ide_links::decode_file_uri("file:///C:/Users/Alice/Projects/demo"),
+        Some("C:/Users/Alice/Projects/demo".into())
+    );
+    assert_eq!(
+        ide_links::decode_file_uri("file:///Users/alice/Projects/demo/"),
+        Some("/Users/alice/Projects/demo".into())
+    );
+
+    let procs = ide_links::parse_tasklist_csv(
+        "\"Code.exe\",\"1024\",\"Console\",\"1\",\"120,000 K\"\r\n\"webstorm64.exe\",\"2048\",\"Console\",\"1\",\"850,000 K\"\r\n",
+    );
+    assert!(procs.contains("code.exe"));
+    assert!(procs.contains("webstorm64.exe"));
 }

@@ -254,7 +254,8 @@ export const time = (ts: number) =>
       }).format(new Date(ts))
     : tr('common:time.notScanned')
 
-export const shortPath = (fullPath: string) => fullPath.replace(/^\/(?:Users|home)\/[^/]+/, '~')
+export const shortPath = (fullPath: string) =>
+  fullPath.replace(/^(?:\/(?:Users|home)\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)/, '~')
 export const sum = <T>(items: T[], get: (i: T) => number) => items.reduce((s, p) => s + get(p), 0)
 export function plan(
   p: ProjectRecord,

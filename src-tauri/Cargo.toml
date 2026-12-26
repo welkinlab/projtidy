@@ -25,8 +25,13 @@ reqwest = { version = "0.12", features = ["json"] }
 tokio = { version = "1", features = ["sync", "time", "process"] }
 toml = "0.9"
 roxmltree = "0.21"
-libc = "0.2"
 anyhow = "1"
 wait-timeout = "0.2"
 rusqlite = "0.32"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
 

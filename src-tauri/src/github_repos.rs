@@ -1,11 +1,13 @@
-use crate::{ai_analyzer as ai, git_inspector, i18n_err, models::*, scanner, store::Store};
+use crate::{
+    ai_analyzer as ai, git_inspector, i18n_err, models::*, platform, scanner, store::Store,
+};
 use anyhow::{anyhow, bail, ensure, Result};
 use chrono::DateTime;
 use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
-    fs, io,
-    io::Read,
+    fs,
+    io::{self, Read},
     path::{Component, Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
@@ -70,7 +72,9 @@ pub fn validate_nwo(nwo: &str) -> Result<(&str, &str)> {
 }
 
 fn run_gh_raw(gh: &Path, args: &[&str], timeout: Duration) -> Result<(bool, String, String)> {
-    let mut child = Command::new(gh)
+    let mut cmd = Command::new(gh);
+    platform::configure_bg_command(&mut cmd);
+    let mut child = cmd
         .args(args)
         .env("GH_PROMPT_DISABLED", "1")
         .stdin(Stdio::null())
@@ -696,14 +700,14 @@ pub fn resolve_clone_dest(
     for ancestor in dest.ancestors() {
         match ancestor.symlink_metadata() {
             Ok(m) => ensure!(
-                !m.is_symlink(),
+                !platform::is_symlink_or_reparse(&m),
                 "{}",
                 i18n_err::msg(
                     "github.cloneSymlink",
                     "Refusing to clone into a symlink path"
                 )
             ),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
             Err(e) => return Err(e.into()),
         }
     }
@@ -816,7 +820,9 @@ fn run_git_raw(
     read_only: bool,
     timeout: Duration,
 ) -> Result<(bool, String, String)> {
-    let mut cmd = Command::new("/usr/bin/git");
+    let hooks_cfg = format!("core.hooksPath={}", platform::git_null_hooks_path());
+    let mut cmd = Command::new(platform::find_git());
+    platform::configure_bg_command(&mut cmd);
     cmd.arg("-C").arg(dir);
     if read_only {
         cmd.arg("--no-optional-locks");
@@ -825,7 +831,7 @@ fn run_git_raw(
         "-c",
         "core.fsmonitor=false",
         "-c",
-        "core.hooksPath=/dev/null",
+        &hooks_cfg,
         "-c",
         "core.quotepath=false",
     ])
@@ -908,7 +914,7 @@ fn validate_local_repo_path(path: &Path) -> Result<()> {
             ))
         })?;
     ensure!(
-        !meta.is_symlink(),
+        !platform::is_symlink_or_reparse(&meta),
         "{}",
         i18n_err::msg("github.localSymlink", "Refusing to operate on a symlink folder")
     );
@@ -917,14 +923,14 @@ fn validate_local_repo_path(path: &Path) -> Result<()> {
         "{}",
         i18n_err::msg("github.localNotDir", "Local project path is not a folder")
     );
-    let canonical = path.canonicalize().map_err(|_| {
+    let canonical = platform::canonicalize_clean(path).map_err(|_| {
         anyhow::anyhow!(i18n_err::msg(
             "github.localCanonicalizeFailed",
             "Unable to resolve local project path"
         ))
     })?;
     ensure!(
-        canonical == path,
+        canonical == platform::strip_verbatim_prefix(path),
         "{}",
         i18n_err::msg(
             "github.localChanged",
@@ -938,7 +944,7 @@ fn validate_local_repo_path(path: &Path) -> Result<()> {
         ))
     })?;
     ensure!(
-        !git_meta.is_symlink(),
+        !platform::is_symlink_or_reparse(&git_meta),
         "{}",
         i18n_err::msg(
             "github.gitSymlink",

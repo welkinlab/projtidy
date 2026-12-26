@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from './api'
+import { isWindows } from './platform'
 import { applyLocale, currentResolvedLocale, type AppLocale, type ResolvedLocale } from '../i18n'
 import { byGroup, bytes, plan, providers, sum } from './format'
 import type {
@@ -462,11 +463,16 @@ export function useController() {
     }
     ask({
       title: t('projects:workspace.cleanConfirmTitle', { count: planned.length }),
-      detail: t('projects:workspace.cleanConfirmDetail', {
-        count: planned.length,
-        dirs: dirCount,
-        size: bytes(estBytes),
-      }),
+      detail: t(
+        isWindows
+          ? 'projects:workspace.cleanConfirmDetailWin'
+          : 'projects:workspace.cleanConfirmDetail',
+        {
+          count: planned.length,
+          dirs: dirCount,
+          size: bytes(estBytes),
+        },
+      ),
       label: t('projects:workspace.cleanConfirmLabel'),
       accept: exec,
     })
