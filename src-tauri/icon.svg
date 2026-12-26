@@ -1,1 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><rect x="76" y="76" width="872" height="872" rx="196" fill="#16454b"/><path fill="#80e3c2" d="M211 276h220l83 86h299v363H211z"/><path fill="#f1fcf9" d="M210 412h604v329H210z"/><path d="M373 556l94 84 177-167" fill="none" stroke="#166d66" stroke-width="61" stroke-linejoin="round" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <!-- Back panel: vivid azure-blue to deep royal cobalt -->
+    <linearGradient id="pt-back" x1="18%" y1="0%" x2="82%" y2="100%">
+      <stop offset="0%" stop-color="#068AFC"/>
+      <stop offset="52%" stop-color="#026CFB"/>
+      <stop offset="100%" stop-color="#0039FA"/>
+    </linearGradient>
+    <!-- Middle panel: bright electric cyan to sky blue -->
+    <linearGradient id="pt-mid" x1="25%" y1="0%" x2="35%" y2="100%">
+      <stop offset="0%" stop-color="#22EBFC"/>
+      <stop offset="48%" stop-color="#09D4FC"/>
+      <stop offset="100%" stop-color="#01A6FC"/>
+    </linearGradient>
+    <!-- Front panel: aqua turquoise to fresh mint green -->
+    <linearGradient id="pt-front" x1="6%" y1="92%" x2="94%" y2="10%">
+      <stop offset="0%" stop-color="#01F7DB"/>
+      <stop offset="46%" stop-color="#35F6C7"/>
+      <stop offset="100%" stop-color="#69F5A7"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(0 -4)">
+    <rect x="0" y="0" width="282" height="211" rx="46" ry="46"
+          transform="translate(37 185) skewY(-25.2)" fill="url(#pt-back)"/>
+    <rect x="0" y="0" width="278" height="199" rx="44" ry="44"
+          transform="translate(126 237) skewY(-25.2)" fill="url(#pt-mid)"/>
+    <rect x="0" y="0" width="263" height="172" rx="40" ry="40"
+          transform="translate(212 291) skewY(-25.2)" fill="url(#pt-front)"/>
+  </g>
+</svg>
