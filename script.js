@@ -9,6 +9,26 @@
   const defaultDocLang =
     document.documentElement.dataset.defaultLang === "zh" ? "zh" : "en";
 
+  function isCrawler() {
+    const ua =
+      typeof navigator !== "undefined" && typeof navigator.userAgent === "string"
+        ? navigator.userAgent
+        : "";
+    return /bot|crawl|spider|slurp|facebookexternalhit|twitterbot|linkedinbot|whatsapp|telegrambot/i.test(
+      ua
+    );
+  }
+
+  function detectBrowserLanguage() {
+    const raw =
+      (typeof navigator !== "undefined" &&
+        Array.isArray(navigator.languages) &&
+        navigator.languages[0]) ||
+      (typeof navigator !== "undefined" && navigator.language) ||
+      "";
+    return String(raw).toLowerCase().startsWith("zh") ? "zh" : "en";
+  }
+
   function resolveInitialLanguage() {
     try {
       const urlLang = new URLSearchParams(window.location.search).get("lang");
@@ -17,6 +37,10 @@
       }
     } catch {
       // Ignore URL parsing errors
+    }
+
+    if (defaultDocLang === "zh") {
+      return "zh";
     }
 
     try {
@@ -28,7 +52,11 @@
       // Ignore storage access restrictions
     }
 
-    return defaultDocLang;
+    if (!isCrawler()) {
+      return detectBrowserLanguage();
+    }
+
+    return "en";
   }
 
   let currentLang = resolveInitialLanguage();
@@ -684,5 +712,5 @@
     });
   }
 
-  applyLanguage(currentLang, { persist: false });
+  applyLanguage(currentLang, { animate: false, persist: false });
 })();
