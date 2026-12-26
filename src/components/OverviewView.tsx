@@ -1,4 +1,5 @@
 import { useState, lazy, Suspense } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   ArrowUpRight,
   ChevronRight,
@@ -21,6 +22,7 @@ import { useWorkspace } from '../lib/workspace'
 
 const Charts = lazy(() => import('./SpaceCharts'))
 function Warnings() {
+  const { t } = useTranslation()
   const {
     report: { warnings },
     fail,
@@ -33,20 +35,22 @@ function Warnings() {
       <div className="row spread">
         <div className="row">
           <ShieldAlert />
-          <strong>{warnings.length} 条扫描警告</strong>
+          <strong>{t('projects:overview.warningsCount', { count: warnings.length })}</strong>
         </div>
         <div className="row small">
           {denied.length > 0 && (
             <button onClick={() => api.privacy().catch(fail)}>
-              打开系统隐私设置
+              {t('projects:overview.openPrivacy')}
               <ArrowUpRight />
             </button>
           )}
-          <button onClick={() => toggle(!expanded)}>{expanded ? '收起' : '展开全部警告'}</button>
+          <button onClick={() => toggle(!expanded)}>
+            {expanded ? t('projects:overview.collapse') : t('projects:overview.expandAll')}
+          </button>
         </div>
       </div>
       {!!denied.length && (
-        <p>无法访问 {denied.map((w) => w.path).join('、')}。请在“文件与文件夹”中授权后重新扫描。</p>
+        <p>{t('projects:overview.accessDenied', { paths: denied.map((w) => w.path).join(', ') })}</p>
       )}
       {expanded && (
         <div className="warning-list">
@@ -61,6 +65,7 @@ function Warnings() {
   )
 }
 function Welcome() {
+  const { t } = useTranslation()
   const { config, go, scan, busy, report } = useWorkspace()
   const roots = config!.scanRoots.filter((r) => r.enabled)
   return (
@@ -72,25 +77,30 @@ function Welcome() {
           <i />
           <ScanLine />
         </div>
-        <h1>{report.scannedAt ? '当前范围未发现项目' : '从一次只读盘点开始'}</h1>
+        <h1>
+          {report.scannedAt
+            ? t('projects:overview.welcomeTitleEmpty')
+            : t('projects:overview.welcomeTitleNew')}
+        </h1>
         <p>
-          查看项目分布、可清理空间和 Git 风险。
+          {t('projects:overview.welcomeDesc1')}
           <br />
-          扫描只读取项目元信息，不移动或修改项目文件。
+          {t('projects:overview.welcomeDesc2')}
         </p>
         <button className="primary large" disabled={!!busy || !roots.length} onClick={scan}>
           <ScanLine />
-          {busy || '开始只读盘点'}
+          {busy ? t('common:busy.scan') : t('projects:overview.startScan')}
         </button>
       </div>
       <section className="panel roots">
         <div className="row spread">
           <h3>
-            扫描范围 <small>{roots.length} 个目录</small>
+            {t('projects:overview.scanScope')}{' '}
+            <small>{t('projects:overview.dirsCount', { count: roots.length })}</small>
           </h3>
           <button className="link" onClick={() => go('settings')}>
             <SlidersHorizontal />
-            调整范围
+            {t('projects:overview.adjustRange')}
           </button>
         </div>
         {byGroup(roots, (r) => r.group).map(([key, items]) => (
@@ -98,55 +108,56 @@ function Welcome() {
             <FolderClosed />
             <strong>{groups[items[0].group]}</strong>
             <span title={items.map((r) => r.path).join('\n')}>
-              {items.map((r) => r.label).join('、')}
+              {items.map((r) => r.label).join(', ')}
             </span>
           </div>
         ))}
-        {!roots.length && <p>请先在设置中启用至少一个目录。</p>}
+        {!roots.length && <p>{t('projects:overview.rootsEmpty')}</p>}
       </section>
       <div className="row hint">
         <ShieldCheck />
-        整理前需预演并核对路径。清理项进入 macOS 废纸篓，可在 Finder 中放回原处。
+        {t('projects:overview.hint')}
       </div>
     </div>
   )
 }
 
 export function OverviewView() {
+  const { t } = useTranslation()
   const { projects, flagged, duplicates, go, enqueue, report } = useWorkspace()
   const clean = projects.filter((p) => p.ai?.category === 'cleanup')
   const pending = projects.filter((p) => !p.ai)
   const kpis = [
     {
-      label: '项目总数',
+      label: t('projects:overview.kpi.projects'),
       value: projects.length,
       icon: Boxes,
       tone: 'blue',
       onClick: () => go('projects'),
     },
     {
-      label: '总磁盘占用',
+      label: t('projects:overview.kpi.disk'),
       value: bytes(sum(projects, (p) => p.totalBytes)),
       icon: HardDrive,
       tone: 'muted',
       onClick: () => go('projects'),
     },
     {
-      label: '可释放产物空间',
+      label: t('projects:overview.kpi.reclaimable'),
       value: bytes(sum(projects, (p) => p.artifactBytes)),
       icon: Layers,
       tone: 'green',
       onClick: () => go('projects', { preset: 'large' }),
     },
     {
-      label: '风险项目',
+      label: t('projects:overview.kpi.risky'),
       value: flagged.length,
       icon: ShieldAlert,
       tone: 'amber',
       onClick: () => go('risks', { tab: 'risks' }),
     },
     {
-      label: '疑似重复组',
+      label: t('projects:overview.kpi.duplicates'),
       value: duplicates.length,
       icon: Copy,
       tone: 'blue',
@@ -161,8 +172,8 @@ export function OverviewView() {
       ) : (
         <>
           <div className="row spread">
-            <h1>空间概览</h1>
-            <small>上次盘点于 {ago(report.scannedAt)}</small>
+            <h1>{t('projects:overview.title')}</h1>
+            <small>{t('projects:overview.lastScanAgo', { ago: ago(report.scannedAt) })}</small>
           </div>
           <div className="metrics">
             {kpis.map(({ label, value, icon: Icon, tone, onClick }) => (
@@ -175,34 +186,34 @@ export function OverviewView() {
               </button>
             ))}
           </div>
-          <Suspense fallback={<p>正在绘制空间分布…</p>}>
+          <Suspense fallback={<p>{t('projects:overview.chartLoading')}</p>}>
             <Charts />
           </Suspense>
-          <h2>快速整理</h2>
+          <h2>{t('projects:overview.quickTidy')}</h2>
           <div className="shortcuts">
             <button onClick={() => go('projects', { preset: 'large' })}>
               <ChartNoAxesColumn className="green" />
-              可释放空间排行
+              {t('projects:overview.shortcutLarge')}
               <ChevronRight />
             </button>
             <button onClick={() => go('projects', { preset: 'unclassified' })}>
               <ListFilter className="blue" />
-              未分类项目 · {pending.length}
+              {t('projects:overview.shortcutUnclassified', { count: pending.length })}
               <ChevronRight />
             </button>
             <button
               disabled={!clean.length}
-              title="预览并确认将建议清理项目移入废纸篓"
+              title={t('projects:overview.shortcutCleanupTitle')}
               onClick={() => enqueue(clean.map((p) => plan(p, 'trash_project')), true)}
             >
               <Trash2 className="red" />
-              建议清理 · {clean.length} 项移入废纸篓…
+              {t('projects:overview.shortcutCleanup', { count: clean.length })}
               <ChevronRight />
             </button>
           </div>
           <p className="row hint">
             <ShieldCheck />
-            加入队列不会修改文件。执行前需预演并核对路径，清理项进入 macOS 废纸篓。
+            {t('projects:overview.hintQueue')}
           </p>
         </>
       )}

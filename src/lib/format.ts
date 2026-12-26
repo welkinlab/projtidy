@@ -1,7 +1,9 @@
+import i18n from '../i18n'
 import type {
   Action,
   Category,
   GithubRepoRecord,
+  GithubSyncDiff,
   Group,
   IdeLink,
   PlannedAction,
@@ -13,34 +15,46 @@ import type {
   View,
   Provider,
 } from '../types'
-export const views: Record<View, string> = {
-  overview: '空间总览',
-  projects: '全部项目',
-  risks: '重复与风险',
-  github: 'GitHub 仓库',
-  history: '操作日志',
-  settings: '设置与 AI',
+
+type Translate = (key: string, options?: Record<string, unknown>) => string
+const tr: Translate = (key, options) =>
+  (i18n.t as unknown as Translate)(key, options) as string
+
+function localizedRecord<K extends string, V>(
+  keys: readonly K[],
+  build: (key: K) => V,
+): Record<K, V> {
+  return new Proxy({} as Record<K, V>, {
+    get: (_target, prop) =>
+      typeof prop === 'string' && (keys as readonly string[]).includes(prop)
+        ? build(prop as K)
+        : undefined,
+    ownKeys: () => [...keys],
+    getOwnPropertyDescriptor: (_target, prop) =>
+      typeof prop === 'string' && (keys as readonly string[]).includes(prop)
+        ? { enumerable: true, configurable: true, value: build(prop as K) }
+        : undefined,
+    has: (_target, prop) =>
+      typeof prop === 'string' && (keys as readonly string[]).includes(prop),
+  })
 }
-export const categories: Record<Category | 'none', string> = {
-  active: '正式活跃',
-  lab: '实验验证',
-  refs: '参考学习',
-  archive: '长期归档',
-  cleanup: '建议清理',
-  none: '未分类',
-}
-export const origins: Record<RepoOrigin, string> = {
-  own: '我的项目',
-  fork: '我的 Fork',
-  third_party: '他人仓库',
-  unknown: '归属待定',
-}
-export const originShort: Record<RepoOrigin, string> = {
-  own: '自有',
-  fork: 'Fork',
-  third_party: '外部',
-  unknown: '待定',
-}
+
+const viewKeys = ['overview', 'projects', 'risks', 'github', 'history', 'settings'] as const
+export const views = localizedRecord<View, string>(viewKeys, (key) =>
+  tr(`common:views.${key}`),
+)
+const categoryKeys = ['active', 'lab', 'refs', 'archive', 'cleanup', 'none'] as const
+export const categories = localizedRecord<Category | 'none', string>(
+  categoryKeys,
+  (key) => tr(`common:categories.${key}`),
+)
+const originKeys = ['own', 'fork', 'third_party', 'unknown'] as const
+export const origins = localizedRecord<RepoOrigin, string>(originKeys, (key) =>
+  tr(`common:origins.${key}`),
+)
+export const originShort = localizedRecord<RepoOrigin, string>(originKeys, (key) =>
+  tr(`common:originShort.${key}`),
+)
 export const colors = {
   active: '#3569cc',
   lab: '#2089a4',
@@ -49,35 +63,40 @@ export const colors = {
   cleanup: '#c66451',
   none: '#718490',
 }
-export const groups: Record<Group, string> = {
-  jetbrains: 'JetBrains',
-  ai_tool: 'AI 工具',
-  system: '系统目录',
-  standalone: '主目录散落项目',
-  custom: '自定义',
-}
-export const recommendations: Record<Recommendation, string> = {
-  keep: '保留',
-  move: '移动',
-  clean_artifacts: '清理产物',
-  trash: '移入废纸篓',
-}
-export const providers: Record<Provider, string> = {
-  deepseek: 'DeepSeek',
-  ollama: 'Ollama',
-  openai_compatible: 'OpenAI 兼容',
-  gemini: 'Gemini',
-}
-export const actions: Record<Action, string> = {
-  move_project: '移动',
-  clean_artifacts: '瘦身',
-  trash_project: '移入废纸篓',
-  ignore: '忽略',
-  undo_move: '撤销移动',
-  clean_ide_record: '清理 IDE 记录',
-  git_push: '推送云端',
-  delete_github_repo: '删除云端仓库',
-}
+const groupKeys = ['jetbrains', 'ai_tool', 'system', 'standalone', 'custom'] as const
+export const groups = localizedRecord<Group, string>(groupKeys, (key) =>
+  tr(`common:groups.${key}`),
+)
+const recommendationKeys = ['keep', 'move', 'clean_artifacts', 'trash'] as const
+export const recommendations = localizedRecord<Recommendation, string>(
+  recommendationKeys,
+  (key) => tr(`common:recommendations.${key}`),
+)
+const providerKeys = [
+  'deepseek',
+  'ollama',
+  'openai_compatible',
+  'gemini',
+  'openai',
+  'anthropic',
+  'openrouter',
+] as const
+export const providers = localizedRecord<Provider, string>(providerKeys, (key) =>
+  tr(`common:providers.${key}`),
+)
+const actionKeys = [
+  'move_project',
+  'clean_artifacts',
+  'trash_project',
+  'ignore',
+  'undo_move',
+  'clean_ide_record',
+  'git_push',
+  'delete_github_repo',
+] as const
+export const actions = localizedRecord<Action, string>(actionKeys, (key) =>
+  tr(`common:actions.${key}`),
+)
 
 export interface QuickSyncBadge {
   label: string
@@ -96,54 +115,59 @@ export function quickSyncBadge(
   const branch = git.branch || 'HEAD'
   if (!git.isRepo) {
     return {
-      label: '非 Git',
+      label: tr('common:sync.notGit'),
       tone: 'amber',
-      tooltip: '本地目录尚未初始化 Git 仓库',
+      tooltip: tr('common:sync.notGitTooltip'),
       hasDiff: true,
       status: 'error',
     }
   }
   if (git.aheadCount > 0 && git.behindCount > 0) {
     return {
-      label: `已分叉 +${git.aheadCount}/-${git.behindCount}`,
+      label: tr('common:sync.diverged', { ahead: git.aheadCount, behind: git.behindCount }),
       tone: 'red',
-      tooltip: `本地 ${branch} 与云端已分叉（领先 ${git.aheadCount} / 落后 ${git.behindCount} 个提交），请先在终端合并或变基`,
+      tooltip: tr('common:sync.divergedTooltip', {
+        branch,
+        count: git.aheadCount,
+        ahead: git.aheadCount,
+        behind: git.behindCount,
+      }),
       hasDiff: true,
       status: 'diverged',
     }
   }
   if (git.aheadCount > 0) {
     return {
-      label: `待推送 +${git.aheadCount}`,
+      label: tr('common:sync.ahead', { count: git.aheadCount }),
       tone: 'accent',
-      tooltip: `本地 ${branch} · 领先 ${git.aheadCount} 个提交，可直接推送`,
+      tooltip: tr('common:sync.aheadTooltip', { branch, count: git.aheadCount }),
       hasDiff: true,
       status: 'ahead',
     }
   }
   if (git.behindCount > 0) {
     return {
-      label: `落后 -${git.behindCount}`,
+      label: tr('common:sync.behind', { count: git.behindCount }),
       tone: 'amber',
-      tooltip: `本地 ${branch} · 落后云端 ${git.behindCount} 个提交，建议先拉取更新`,
+      tooltip: tr('common:sync.behindTooltip', { branch, count: git.behindCount }),
       hasDiff: true,
       status: 'behind',
     }
   }
   if (!git.hasUpstream) {
     return {
-      label: '无上游',
+      label: tr('common:sync.noUpstream'),
       tone: 'amber',
-      tooltip: `本地分支 ${branch} 尚未关联上游追踪分支`,
+      tooltip: tr('common:sync.noUpstreamTooltip', { branch }),
       hasDiff: true,
       status: 'no_upstream',
     }
   }
   if (repo.pushedAt > (git.lastCommitAt ?? 0) + 60_000) {
     return {
-      label: '云端更新',
+      label: tr('common:sync.remoteNewer'),
       tone: 'amber',
-      tooltip: '云端最后推送晚于本地最新提交，建议先点「检查远端」确认是否有新提交',
+      tooltip: tr('common:sync.remoteNewerTooltip'),
       hasDiff: true,
       status: 'remote_newer',
     }
@@ -151,58 +175,85 @@ export function quickSyncBadge(
   const worktreeChanges = git.dirtyCount + git.untrackedCount
   if (worktreeChanges > 0) {
     return {
-      label: '有改动',
+      label: tr('common:sync.dirtyOnly'),
       tone: 'amber',
-      tooltip: `已提交代码与云端一致，但工作区有 ${worktreeChanges} 处未提交改动`,
+      tooltip: tr('common:sync.dirtyOnlyTooltip', { count: worktreeChanges }),
       hasDiff: true,
       status: 'dirty_only',
     }
   }
   return {
-    label: '已同步',
+    label: tr('common:sync.synced'),
     tone: 'green',
-    tooltip: `本地 ${branch} 与云端完全同步，工作区干净`,
+    tooltip: tr('common:sync.syncedTooltip', { branch }),
     hasDiff: false,
     status: 'synced',
   }
 }
+
 export function ideLinkStatus(link: IdeLink): { label: string; tone: 'green' | 'amber' | 'red' } {
-  if (link.activeAgents > 0) return { label: '有活跃 Agent 将跳过', tone: 'red' }
-  if (!link.cleanable) return { label: '运行中将跳过', tone: 'amber' }
-  return { label: '将同步移除', tone: 'green' }
+  if (link.activeAgents > 0) return { label: tr('common:ideLink.activeAgents'), tone: 'red' }
+  if (!link.cleanable) return { label: tr('common:ideLink.running'), tone: 'amber' }
+  return { label: tr('common:ideLink.clean'), tone: 'green' }
 }
-export const risks: Record<RiskFlag, [string, 'red' | 'amber']> = {
-  unpushed_commits: ['未推送', 'red'],
-  no_upstream: ['无上游分支', 'amber'],
-  dirty_working_tree: ['未提交改动', 'amber'],
-  no_git_repo: ['无 Git', 'amber'],
-  has_sensitive_files: ['敏感文件', 'red'],
-  has_local_database: ['本地数据库', 'red'],
-  nested_git_repo: ['嵌套仓库', 'amber'],
-  git_error: ['Git 检查异常', 'red'],
-  has_stash: ['有暂存记录', 'amber'],
-  incomplete_scan: ['扫描不完整', 'red'],
-  has_active_ide_session: ['IDE 活跃会话', 'red'],
+
+const riskTones: Record<RiskFlag, 'red' | 'amber'> = {
+  unpushed_commits: 'red',
+  no_upstream: 'amber',
+  dirty_working_tree: 'amber',
+  no_git_repo: 'amber',
+  has_sensitive_files: 'red',
+  has_local_database: 'red',
+  nested_git_repo: 'amber',
+  git_error: 'red',
+  has_stash: 'amber',
+  incomplete_scan: 'red',
+  has_active_ide_session: 'red',
 }
+const riskKeys = Object.keys(riskTones) as RiskFlag[]
+export const risks = localizedRecord<RiskFlag, [string, 'red' | 'amber']>(
+  riskKeys,
+  (flag) => [tr(`common:risks.${flag}`), riskTones[flag]],
+)
+
 export function bytes(n: number) {
   const u = Math.min(4, Math.max(0, Math.floor(Math.log(Math.max(1, n)) / Math.log(1024))))
-  return Number((n / 1024 ** u).toFixed(u ? 2 : 0)) + ' ' + ['B', 'KB', 'MB', 'GB', 'TB'][u]
+  const value = n / 1024 ** u
+  const formatted = new Intl.NumberFormat(i18n.language || 'en', {
+    maximumFractionDigits: u ? 2 : 0,
+  }).format(value)
+  return formatted + ' ' + ['B', 'KB', 'MB', 'GB', 'TB'][u]
 }
+
 export function ago(ts: number) {
-  if (!ts) return '未知'
+  if (!ts) return tr('common:time.unknown')
   const s = Math.floor((Date.now() - ts) / 1000)
-  if (s < 60) return '刚刚'
-  for (const [step, name] of [
-    [31536000, '年'],
-    [2592000, '个月'],
-    [86400, '天'],
-    [3600, '小时'],
-    [60, '分钟'],
+  if (s < 60) return tr('common:time.justNow')
+  const rtf = new Intl.RelativeTimeFormat(i18n.language || 'en', { numeric: 'auto' })
+  for (const [step, unit] of [
+    [31536000, 'year'],
+    [2592000, 'month'],
+    [86400, 'day'],
+    [3600, 'hour'],
+    [60, 'minute'],
   ] as const)
-    if (s >= step) return Math.floor(s / step) + ' ' + name + '前'
+    if (s >= step) return rtf.format(-Math.floor(s / step), unit)
+  return tr('common:time.justNow')
 }
+
 export const time = (ts: number) =>
-  ts ? new Date(ts).toLocaleString('zh-CN', { hour12: false }) : '尚未扫描'
+  ts
+    ? new Intl.DateTimeFormat(i18n.language || 'en', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      }).format(new Date(ts))
+    : tr('common:time.notScanned')
+
 export const shortPath = (fullPath: string) => fullPath.replace(/^\/(?:Users|home)\/[^/]+/, '~')
 export const sum = <T>(items: T[], get: (i: T) => number) => items.reduce((s, p) => s + get(p), 0)
 export function plan(
@@ -223,3 +274,65 @@ export const byGroup = <T>(list: T[], get: (item: T) => string) => {
   return [...map.entries()]
 }
 export const entries = <K extends string, V>(x: Record<K, V>) => Object.entries(x) as [K, V][]
+
+export function syncSummary(diff: GithubSyncDiff): string {
+  const branch = diff.branch || 'HEAD'
+  const worktreeChanges = diff.dirtyCount + diff.untrackedCount
+  switch (diff.status) {
+    case 'detached_head':
+      return tr('github:syncSummary.detached_head')
+    case 'error':
+      return tr('github:syncSummary.error', { error: diff.pushBlockedReason || '' })
+    case 'diverged':
+      return tr('github:syncSummary.diverged', {
+        ahead: diff.aheadCount,
+        behind: diff.behindCount,
+      })
+    case 'behind':
+      return tr('github:syncSummary.behind', { behind: diff.behindCount })
+    case 'ahead': {
+      const base = diff.upstream
+        ? tr('github:syncSummary.ahead', { branch, ahead: diff.aheadCount })
+        : tr('github:syncSummary.aheadNoUpstream', { branch, ahead: diff.aheadCount })
+      return worktreeChanges > 0
+        ? base + tr('github:syncSummary.aheadDirtySuffix', { count: worktreeChanges })
+        : base
+    }
+    case 'no_upstream':
+      return diff.aheadCount === 0
+        ? tr('github:syncSummary.noUpstreamNoCommits', { branch })
+        : tr('github:syncSummary.noUpstream', { branch })
+    case 'remote_newer':
+      return tr('github:syncSummary.remoteNewer')
+    case 'dirty_only':
+      return tr('github:syncSummary.dirty_only', { count: worktreeChanges })
+    case 'synced':
+      return tr('github:syncSummary.synced', { branch })
+  }
+}
+
+export function pushBlockedReason(diff: GithubSyncDiff): string {
+  if (diff.isArchived) return tr('github:pushBlocked.archived')
+  switch (diff.status) {
+    case 'detached_head':
+      return tr('github:pushBlocked.detached_head')
+    case 'error':
+      return tr('github:pushBlocked.invalid_branch')
+    case 'diverged':
+      return tr('github:pushBlocked.diverged')
+    case 'behind':
+      return tr('github:pushBlocked.behind')
+    case 'remote_newer':
+      return tr('github:pushBlocked.remote_newer')
+    case 'dirty_only':
+      return tr('github:pushBlocked.dirty_only')
+    case 'synced':
+      return tr('github:pushBlocked.synced')
+    case 'no_upstream':
+      return diff.aheadCount === 0
+        ? tr('github:pushBlocked.no_commits')
+        : tr('github:pushBlocked.not_allowed')
+    case 'ahead':
+      return tr('github:pushBlocked.not_allowed')
+  }
+}

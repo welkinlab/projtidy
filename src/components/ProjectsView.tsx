@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Archive,
   ArrowDown,
@@ -22,6 +23,7 @@ import {
   inFolder,
   matchesAgeFilter,
   mime,
+  sortKeys,
   sorting,
   titleOf,
   type SortDir,
@@ -39,6 +41,7 @@ import { OverviewView } from './OverviewView'
 import { Select } from './Select'
 
 function BatchBar({ chosen, clear }: { chosen: ProjectRecord[]; clear: () => void }) {
+  const { t } = useTranslation()
   const { busy, edit, enqueue, cleanNow, analyze, exportBriefs } = useWorkspace()
   const [adding, setAdding] = useState(false)
   const [tag, setTag] = useState('')
@@ -48,20 +51,20 @@ function BatchBar({ chosen, clear }: { chosen: ProjectRecord[]; clear: () => voi
   return (
     <>
       <div className="batch-bar row small">
-        <strong>{chosen.length} 项</strong>
-        <button disabled={!!busy} title="AI 批量分析" onClick={() => analyze(chosen)}>
+        <strong>{t('projects:list.batch.selected', { count: chosen.length })}</strong>
+        <button disabled={!!busy} title={t('projects:list.batch.aiAnalyzeTitle')} onClick={() => analyze(chosen)}>
           <Sparkles />
-          <span>分析</span>
+          <span>{t('projects:list.batch.analyze')}</span>
         </button>
         <Select
           variant="ghost"
           prefix={<FolderInput />}
-          displayLabel="分类"
-          ariaLabel="批量改分类"
-          title="批量改分类"
+          displayLabel={t('projects:list.batch.classify')}
+          ariaLabel={t('projects:list.batch.batchClassify')}
+          title={t('projects:list.batch.batchClassify')}
           value=""
           actionMode
-          options={folders.map(([key, label]) => ({
+          options={folders().map(([key, label]) => ({
             value: key,
             label,
             dotColor: colors[key],
@@ -71,59 +74,59 @@ function BatchBar({ chosen, clear }: { chosen: ProjectRecord[]; clear: () => voi
             void edit(
               ids,
               { category },
-              '已更新 ' + ids.length + ' 个项目的分类（未移动物理文件）',
+              t('projects:list.batch.categoryUpdated', { count: ids.length }),
               true,
             )
           }}
         />
-        <button title="批量打标签" onClick={() => setAdding(true)}>
+        <button title={t('projects:list.batch.batchTags')} onClick={() => setAdding(true)}>
           <Tag />
-          <span>标签</span>
+          <span>{t('projects:list.batch.tags')}</span>
         </button>
-        <button disabled={!!busy} title="导出摘要" onClick={() => exportBriefs(ids)}>
+        <button disabled={!!busy} title={t('projects:list.batch.exportBriefs')} onClick={() => exportBriefs(ids)}>
           <Download />
-          <span>摘要</span>
+          <span>{t('projects:list.batch.briefs')}</span>
         </button>
         <button
           disabled={!cleanable.length || !!busy}
-          title={cleanable.length ? '批量清理构建产物并移入废纸篓' : '已选项目没有可清理产物'}
+          title={cleanable.length ? t('projects:list.batch.bulkCleanTitle') : t('projects:list.batch.bulkCleanEmpty')}
           onClick={() => cleanNow(cleanable.map((p) => ({ project: p })), false)}
         >
           <BrushCleaning />
-          <span>批量瘦身</span>
+          <span>{t('projects:list.batch.bulkClean')}</span>
         </button>
         <button
           disabled={!!busy}
-          title="批量归档（打开确认窗口）"
+          title={t('projects:list.batch.archiveTitle')}
           onClick={() => enqueue(chosen.map((p) => plan(p, 'move_project', 'archive')), true)}
         >
           <Archive />
-          <span>归档</span>
+          <span>{t('projects:list.batch.archive')}</span>
         </button>
         <button
           className="batch-trash"
           disabled={!!busy}
-          title={`将已选 ${chosen.length} 个项目移入废纸篓（打开确认窗口）`}
+          title={t('projects:list.batch.trashTitle', { count: chosen.length })}
           onClick={() => enqueue(chosen.map((p) => plan(p, 'trash_project')), true)}
         >
           <Trash2 />
-          <span>移废纸篓</span>
+          <span>{t('projects:list.batch.trash')}</span>
         </button>
-        <button title="取消选择" onClick={clear}>
+        <button title={t('projects:list.batch.clearSelection')} onClick={clear}>
           <X />
         </button>
       </div>
       {adding && (
-        <Dialog title={'为 ' + ids.length + ' 个项目追加标签'} close={() => setAdding(false)}>
+        <Dialog title={t('projects:list.batch.addTagsTitle', { count: ids.length })} close={() => setAdding(false)}>
           <form
             onSubmit={(e) => {
               e.preventDefault()
               const addTags = tag
-                .split(/[,，]/)
-                .map((t) => t.trim())
+                .split(/[,\uFF0C]/)
+                .map((item) => item.trim())
                 .filter(Boolean)
               if (addTags.length)
-                edit(ids, { addTags }, '标签已保存', true).then(
+                edit(ids, { addTags }, t('projects:list.batch.tagsSaved'), true).then(
                   () => {
                     setTag('')
                     setAdding(false)
@@ -135,7 +138,7 @@ function BatchBar({ chosen, clear }: { chosen: ProjectRecord[]; clear: () => voi
             <div className="prompt">
               <input
                 autoFocus
-                placeholder="多个标签用逗号分隔"
+                placeholder={t('projects:list.batch.tagsPlaceholder')}
                 value={tag}
                 onChange={(e) => setTag(e.target.value)}
               />
@@ -143,7 +146,7 @@ function BatchBar({ chosen, clear }: { chosen: ProjectRecord[]; clear: () => voi
             </div>
             <footer className="row end">
               <button className="primary" disabled={!tag.trim()}>
-                添加标签
+                {t('projects:list.batch.addTags')}
               </button>
             </footer>
           </form>
@@ -153,6 +156,7 @@ function BatchBar({ chosen, clear }: { chosen: ProjectRecord[]; clear: () => voi
   )
 }
 export function ProjectsView() {
+  const { t } = useTranslation()
   const { projects, target, left, leftWidth, right, setRight, rightWidth, setRightWidth, analyze, edit, report, go } = useWorkspace()
   const title = titleOf(target)
   const [query, search] = useState('')
@@ -167,7 +171,7 @@ export function ProjectsView() {
   const [expanded, expand] = useState(target.tab === 'risks')
   const [sort, setSort] = useState<SortKey>(() => {
     const saved = localStorage.getItem('projtidy-sort') as SortKey | null
-    return saved && saved in sorting ? saved : 'release'
+    return saved && sortKeys.includes(saved) ? saved : 'release'
   })
   const [sortDir, setSortDir] = useState<SortDir>(() => {
     const saved = localStorage.getItem('projtidy-sort-dir')
@@ -279,7 +283,7 @@ export function ProjectsView() {
     e.dataTransfer.setData(mime, JSON.stringify(ids))
     const badge = dragBadge.current
     if (badge) {
-      badge.textContent = ids.length + ' 个项目 · 仅整理'
+      badge.textContent = t('projects:list.dragBadge', { count: ids.length })
       e.dataTransfer.setDragImage(badge, 12, 12)
     }
   }
@@ -334,7 +338,7 @@ export function ProjectsView() {
       }
       if (/^[0-5]$/.test(e.key) && active && !e.repeat) {
         e.preventDefault()
-        void edit([active.id], { rating: Number(e.key) }, '评分已保存')
+        void edit([active.id], { rating: Number(e.key) }, t('projects:list.ratingSaved'))
         return
       }
       if (!rows.length || !['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft'].includes(e.key)) return
@@ -374,8 +378,11 @@ export function ProjectsView() {
         type="button"
         title={
           activeSort
-            ? `${label}（当前${sortDir === 'asc' ? '升序' : '降序'}，点击切换）`
-            : `按${label}排序`
+            ? t('projects:list.colSortCurrent', {
+                label,
+                direction: t(sortDir === 'asc' ? 'projects:list.asc' : 'projects:list.desc'),
+              })
+            : t('projects:list.colSortBy', { label })
         }
         className={'col-sort' + (activeSort ? ' active-sort' : '') + (alignRight ? ' right' : '')}
         onClick={() => sortBy(key)}
@@ -416,8 +423,8 @@ export function ProjectsView() {
           <div className="asset-line column-head">
             <input
               type="checkbox"
-              aria-label={allPicked ? '取消全选' : '全选当前列表'}
-              title={allPicked ? '取消全选' : '全选当前列表 (⌘A)'}
+              aria-label={allPicked ? t('projects:list.deselectAll') : t('projects:list.selectAll')}
+              title={allPicked ? t('projects:list.deselectAll') : t('projects:list.selectAllTitle')}
               checked={allPicked}
               ref={(el) => {
                 if (el) el.indeterminate = somePicked
@@ -428,13 +435,13 @@ export function ProjectsView() {
                 e.currentTarget.blur()
               }}
             />
-            {colSort('项目名 / 用途', 'name')}
-            {colSort('分类 / 标签', 'category')}
-            {colSort('技术栈', 'stack')}
-            {colSort('总大小', 'size', true)}
-            {colSort('可释放', 'release', true)}
-            {colSort('修改于', 'modified', true)}
-            {colSort('Git / 风险', 'risk')}
+            {colSort(t('projects:list.columns.namePurpose'), 'name')}
+            {colSort(t('projects:list.columns.categoryTags'), 'category')}
+            {colSort(t('projects:list.columns.stack'), 'stack')}
+            {colSort(t('projects:list.columns.size'), 'size', true)}
+            {colSort(t('projects:list.columns.release'), 'release', true)}
+            {colSort(t('projects:list.columns.modified'), 'modified', true)}
+            {colSort(t('projects:list.columns.gitRisk'), 'risk')}
           </div>
         )}
         {items.map((p) => (
@@ -461,6 +468,8 @@ export function ProjectsView() {
       </div>
     )
   }
+  const totals = chosen.length ? chosen : rows
+  const reclaimable = sum(totals, (p) => p.artifactBytes)
   return (
     <div className="library">
       <section className="canvas">
@@ -503,7 +512,7 @@ export function ProjectsView() {
               }}
             >
               {!rows.length ? (
-                <Empty text="没有匹配的项目" />
+                <Empty text={t('projects:list.noMatch')} />
               ) : duplicate ? (
                 <DuplicateGroups groups={groups} render={render} />
               ) : (
@@ -513,15 +522,17 @@ export function ProjectsView() {
             <div className="canvas-foot row spread">
               <span className="row foot-stats">
                 <span>
-                  {chosen.length ? '已选 ' + chosen.length + ' 项' : '共 ' + rows.length + ' 个项目'}
+                  {chosen.length
+                    ? t('projects:list.foot.selected', { count: chosen.length })
+                    : t('projects:list.foot.total', { count: rows.length })}
                 </span>
                 <span>·</span>
-                <span>{bytes(sum(chosen.length ? chosen : rows, (p) => p.totalBytes))}</span>
-                {sum(chosen.length ? chosen : rows, (p) => p.artifactBytes) > 0 && (
+                <span>{bytes(sum(totals, (p) => p.totalBytes))}</span>
+                {reclaimable > 0 && (
                   <>
                     <span>·</span>
                     <span className="green">
-                      可释放 {bytes(sum(chosen.length ? chosen : rows, (p) => p.artifactBytes))}
+                      {t('projects:list.foot.reclaimable', { size: bytes(reclaimable) })}
                     </span>
                   </>
                 )}
@@ -532,10 +543,10 @@ export function ProjectsView() {
                 {report.warnings.length ? (
                   <button className="link" onClick={() => go('overview')}>
                     <Info />
-                    {report.warnings.length} 条扫描警告
+                    {t('projects:list.foot.warnings', { count: report.warnings.length })}
                   </button>
                 ) : (
-                  list && <span className="foot-hint">右键快捷整理 · Space 预览 · 0–5 评分</span>
+                  list && <span className="foot-hint">{t('projects:list.foot.hint')}</span>
                 )}
               </div>
             </div>
@@ -559,14 +570,22 @@ export function ProjectsView() {
             )}
             def={PANEL_LIMITS.right.def}
             onChange={setRightWidth}
-            label="调整右侧检查器宽度"
+            label={t('projects:list.resizeRight')}
           />
           <aside className="attributes">
             <div className="row spread" data-tauri-drag-region>
               <h3 data-tauri-drag-region>
-                {chosen.length >= 2 ? `已选 ${chosen.length} 项` : active ? '项目属性' : '文件夹信息'}
+                {chosen.length >= 2
+                  ? t('projects:list.inspectorTitle.selected', { count: chosen.length })
+                  : active
+                    ? t('projects:list.inspectorTitle.project')
+                    : t('projects:list.inspectorTitle.folder')}
               </h3>
-              <button className="icon" title="收起检查器" onClick={() => setRight(false)}>
+              <button
+                className="icon"
+                title={t('projects:list.collapseInspector')}
+                onClick={() => setRight(false)}
+              >
                 <X />
               </button>
             </div>

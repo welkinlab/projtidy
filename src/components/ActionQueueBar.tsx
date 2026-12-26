@@ -1,7 +1,9 @@
+import { useTranslation } from 'react-i18next'
 import { Layers3, ChevronRight } from 'lucide-react'
 import { useWorkspace } from '../lib/workspace'
 import { actions, bytes, entries, sum } from '../lib/format'
 export function ActionQueueBar() {
+  const { t } = useTranslation()
   const { queue, setQueue, setModal, projects, busy, dirty } = useWorkspace()
   if (!queue.length) return null
   const estimate = sum(queue, (a) => {
@@ -17,28 +19,28 @@ export function ActionQueueBar() {
   return (
     <footer className="queue row">
       <Layers3 />
-      <strong>待执行 · {queue.length}</strong>
+      <strong>{t('common:queue.pendingCount', { count: queue.length })}</strong>
       <span className="grow">
         {entries(actions).map(([k, v]) => {
           const count = queue.filter((a) => a.action === k).length
           return count ? (
             <span key={k}>
-              {v} {count}　
+              {v} {count}{' '}
             </span>
           ) : null
         })}
       </span>
-      <span className="estimate">预计释放 {bytes(estimate)}</span>
+      <span className="estimate">{t('common:queue.estimated', { size: bytes(estimate) })}</span>
       <button className="link" disabled={!!busy} onClick={() => setQueue([])}>
-        清空队列
+        {t('common:queue.clear')}
       </button>
       <button
         className="primary"
-        title={dirty ? '请先保存设置或撤销修改' : '仅核对路径'}
+        title={dirty ? t('common:queue.saveFirst') : t('common:queue.previewOnly')}
         disabled={!!busy || dirty}
         onClick={() => setModal(true)}
       >
-        查看队列并预演
+        {t('common:queue.viewPreview')}
         <ChevronRight />
       </button>
     </footer>

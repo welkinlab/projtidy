@@ -1,4 +1,5 @@
 import type { CSSProperties, MouseEvent, DragEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Atom,
   Triangle,
@@ -66,6 +67,7 @@ export function ProjectTile({
   preview,
   context,
 }: Props) {
+  const { t } = useTranslation()
   const { queue, analyze, fail, busy } = useWorkspace()
   const { Icon, name, color } = stack(p)
   const git = p.git
@@ -84,7 +86,7 @@ export function ProjectTile({
           {p.meta.rating}
         </span>
       )}
-      {queue.some((a) => a.projectId === p.id) && <Layers3 aria-label="已入队" />}
+      {queue.some((a) => a.projectId === p.id) && <Layers3 aria-label={t('projects:tile.queued')} />}
       {!!p.riskFlags.length && (
         <span className={p.riskFlags.some((flag) => risks[flag][1] === 'red') ? 'red' : 'amber'}>
           <ShieldAlert />
@@ -95,13 +97,12 @@ export function ProjectTile({
         className={state}
         title={
           git.isRepo
-            ? 'Git · ' +
-              git.branch +
-              ' · 未推送 ' +
-              git.aheadCount +
-              ' · 未提交 ' +
-              (git.dirtyCount + git.untrackedCount)
-            : '无 Git'
+            ? t('projects:tile.gitTooltip', {
+                branch: git.branch,
+                ahead: git.aheadCount,
+                dirty: git.dirtyCount + git.untrackedCount,
+              })
+            : t('projects:tile.noGit')
         }
       />
     </span>
@@ -109,7 +110,7 @@ export function ProjectTile({
   const check = (
     <input
       type="checkbox"
-      aria-label={'选择 ' + p.name}
+      aria-label={t('projects:tile.select', { name: p.name })}
       checked={selected}
       readOnly
       onClick={(e) => {
@@ -122,7 +123,7 @@ export function ProjectTile({
   )
   const info = purposeInfo(p)
   const desc = info.text
-  const userTags = p.meta.tags.map((t) => '#' + t)
+  const userTags = p.meta.tags.map((tag) => '#' + tag)
   const secondaryStacks = p.stacks.filter((s) => s !== name && s !== 'Unknown')
   const cardTags = userTags.length ? userTags : secondaryStacks.slice(0, 2)
   const total = bytes(p.totalBytes),
@@ -171,7 +172,7 @@ export function ProjectTile({
           <div className="line-tags">
             <Classification p={p} />
             <small className="ellipsis" title={p.meta.tags.join(' · ')}>
-              {p.meta.tags.map((t) => '#' + t).join(' ')}
+              {p.meta.tags.map((tag) => '#' + tag).join(' ')}
             </small>
           </div>
           <span className="ellipsis" title={p.stacks.join(' · ')}>
@@ -202,13 +203,13 @@ export function ProjectTile({
               onClick={(e) => e.stopPropagation()}
               onDoubleClick={(e) => e.stopPropagation()}
             >
-              <button title="快速预览 (Space)" onClick={preview}>
+              <button title={t('projects:tile.quickPreview')} onClick={preview}>
                 <Eye />
               </button>
-              <button title="AI 分析" disabled={!!busy} onClick={() => analyze([p])}>
+              <button title={t('projects:tile.aiAnalyze')} disabled={!!busy} onClick={() => analyze([p])}>
                 <Sparkles />
               </button>
-              <button title="Finder 显示" onClick={() => api.reveal(p.path).catch(fail)}>
+              <button title={t('projects:tile.finder')} onClick={() => api.reveal(p.path).catch(fail)}>
                 <FolderSearch />
               </button>
             </div>
@@ -231,9 +232,9 @@ export function ProjectTile({
             </p>
             {!!cardTags.length && (
               <div className="asset-tags" title={cardTags.join(' · ')}>
-                {cardTags.slice(0, 3).map((t, i) => (
-                  <span className={'ellipsis ' + (t.startsWith('#') ? 'user-tag' : '')} key={i}>
-                    {t}
+                {cardTags.slice(0, 3).map((tag, i) => (
+                  <span className={'ellipsis ' + (tag.startsWith('#') ? 'user-tag' : '')} key={i}>
+                    {tag}
                   </span>
                 ))}
                 {cardTags.length > 3 && <small>+{cardTags.length - 3}</small>}
@@ -243,19 +244,28 @@ export function ProjectTile({
               <div className="comparison-meta">
                 <code>{p.path}</code>
                 <span>
-                  {git.branch || '无 Git'} · 未提交 {git.dirtyCount + git.untrackedCount} · 未推送{' '}
-                  {git.aheadCount}
+                  {git.branch || t('projects:tile.noGitBranch')} ·{' '}
+                  {t('projects:tile.uncommitted', { count: git.dirtyCount + git.untrackedCount })} ·{' '}
+                  {t('projects:tile.unpushed', { count: git.aheadCount })}
                 </span>
-                <span>{p.sensitiveFiles.join(' · ') || '无敏感文件'}</span>
+                <span>{p.sensitiveFiles.join(' · ') || t('projects:tile.noSensitive')}</span>
                 {p.ai?.summary && p.meta.note && <p>{p.ai.summary}</p>}
               </div>
             )}
-            <div className="ratio" title={'源码 ' + bytes(p.sourceBytes) + ' · 产物 ' + free}>
+            <div
+              className="ratio"
+              title={t('projects:tile.sourceRatio', {
+                source: bytes(p.sourceBytes),
+                artifacts: free,
+              })}
+            >
               <i style={{ width: (100 * p.sourceBytes) / (p.totalBytes || 1) + '%' }} />
             </div>
             <div className="asset-size">
               <span className="total-num">{total}</span>
-              {p.artifactBytes > 0 && <span className="green">可释放 {free}</span>}
+              {p.artifactBytes > 0 && (
+                <span className="green">{t('projects:tile.reclaimable', { size: free })}</span>
+              )}
               <small>{ago(p.sourceLastModified)}</small>
             </div>
           </div>

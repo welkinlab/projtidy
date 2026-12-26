@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Bar,
   BarChart,
@@ -14,15 +15,17 @@ import { useWorkspace } from '../lib/workspace'
 import type { ProjectRecord } from '../types'
 
 function BarTip({ row }: { row?: { label: string; source: number; artifact: number } }) {
+  const { t } = useTranslation()
   return row ? (
     <div className="chart-tip">
       <strong>{row.label}</strong>
-      <div>源码 {bytes(row.source)}</div>
-      <div>产物 {bytes(row.artifact)}</div>
+      <div>{t('projects:charts.tooltipSource', { size: bytes(row.source) })}</div>
+      <div>{t('projects:charts.tooltipArtifact', { size: bytes(row.artifact) })}</div>
     </div>
   ) : null
 }
 export default function SpaceCharts() {
+  const { t } = useTranslation()
   const { projects, go } = useWorkspace()
   const [risk, setRisk] = useState(false)
   const [tip, setTip] = useState<{ p: ProjectRecord; x: number; y: number }>()
@@ -39,18 +42,22 @@ export default function SpaceCharts() {
     .slice(0, 40)
     .map((p) => ({ name: p.name, value: p.totalBytes, p }))
   const legend = risk
-    ? { 未发现风险: '#18846e', 需核对: '#b87826', 高风险: '#bf5847' }
+    ? {
+        [t('projects:charts.riskNone')]: '#18846e',
+        [t('projects:charts.riskCheck')]: '#b87826',
+        [t('projects:charts.riskHigh')]: '#bf5847',
+      }
     : Object.fromEntries(entries(categories).map(([k, v]) => [v, colors[k]]))
   return (
     <div className="chart-grid">
       <section className="panel chart">
         <div className="row spread">
-          <h2>来源目录占用</h2>
+          <h2>{t('projects:charts.sourceRoots')}</h2>
           <div className="row legend">
             <i className="source" />
-            源码
+            {t('projects:charts.source')}
             <i className="artifact" />
-            可清理产物
+            {t('projects:charts.artifact')}
           </div>
         </div>
         <div className="bar-scroll">
@@ -102,14 +109,15 @@ export default function SpaceCharts() {
       <section className="panel chart">
         <div className="row spread">
           <h2>
-            大项目分布 <small>Top {top.length}</small>
+            {t('projects:charts.largeProjects')}{' '}
+            <small>{t('projects:charts.top', { count: top.length })}</small>
           </h2>
           <div className="segments">
             <button aria-pressed={!risk} onClick={() => setRisk(false)}>
-              AI 分类
+              {t('projects:charts.aiCategory')}
             </button>
             <button aria-pressed={risk} onClick={() => setRisk(true)}>
-              风险状态
+              {t('projects:charts.riskStatus')}
             </button>
           </div>
         </div>
@@ -178,10 +186,11 @@ export default function SpaceCharts() {
             >
               <strong>{tip.p.name}</strong>
               <p>
-                源码 {bytes(tip.p.sourceBytes)} · 产物 {bytes(tip.p.artifactBytes)}
+                {t('projects:charts.tooltipSource', { size: bytes(tip.p.sourceBytes) })} ·{' '}
+                {t('projects:charts.tooltipArtifact', { size: bytes(tip.p.artifactBytes) })}
               </p>
-              <p>{tip.p.ai?.summary || '暂无用途摘要'}</p>
-              <p>风险 {tip.p.riskFlags.length} 项</p>
+              <p>{tip.p.ai?.summary || t('projects:charts.noSummary')}</p>
+              <p>{t('projects:charts.tooltipRisks', { count: tip.p.riskFlags.length })}</p>
             </div>
           )}
         </div>

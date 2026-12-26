@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ProjectRecord } from '../types'
 import { byGroup } from '../lib/format'
 import { Copy } from 'lucide-react'
@@ -12,12 +13,13 @@ export function DuplicateGroups({
   groups: ReturnType<typeof comparisonGroups>
   render: (rows: ProjectRecord[]) => ReactNode
 }) {
+  const { t } = useTranslation()
   return groups.map(([id, rows]) => (
     <section key={id} className="duplicate-set">
       <h3>
         <Copy />
         <span className="ellipsis">{rows[0].git.normalizedRemote || rows[0].name}</span>
-        <small>{rows.length} 份</small>
+        <small>{t('projects:list.duplicate.copies', { count: rows.length })}</small>
       </h3>
       {render(rows)}
     </section>

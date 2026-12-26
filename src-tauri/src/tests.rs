@@ -851,7 +851,7 @@ fn secrets_reject_invalid_input_without_leaking_or_overwriting_data() {
     for value in [Some("unused".into()), None] {
         assert_eq!(
             f.s.set_key(&f.c.ai, value).unwrap_err().to_string(),
-            "Ollama 无需 API Key"
+            super::i18n_err::msg("store.ollamaNoKey", "Ollama does not need an API key")
         );
     }
 }
@@ -1018,7 +1018,7 @@ fn manual_category_create_and_override_preserve_assessment() {
     let created = set(Category::Archive);
     assert_eq!(created.provider, "manual");
     assert_eq!(created.category, Category::Archive);
-    assert_eq!(created.reason, "手动分类");
+    assert_eq!(created.reason, "Manual category");
     assert_eq!(created.recommended_action, Recommendation::Keep);
     assert_eq!(created.confidence, 1.0);
     assert!(created.summary.is_empty());
@@ -1195,7 +1195,7 @@ fn classify_origin_all_branches() {
     let non_git = GitHealth::default();
     assert_eq!(
         git_inspector::classify_origin(&non_git, &owners, None),
-        (RepoOrigin::Own, "本地目录（无 Git）".into())
+        (RepoOrigin::Own, "Local folder (no Git)".into())
     );
 
     // Local git without remote
@@ -1205,7 +1205,7 @@ fn classify_origin_all_branches() {
     };
     assert_eq!(
         git_inspector::classify_origin(&local_git, &owners, None),
-        (RepoOrigin::Own, "本地 Git 仓库（无远程）".into())
+        (RepoOrigin::Own, "Local Git repository (no remote)".into())
     );
 
     // Owner matches mine -> Own
@@ -1219,7 +1219,7 @@ fn classify_origin_all_branches() {
     };
     assert_eq!(
         git_inspector::classify_origin(&mine, &owners, None),
-        (RepoOrigin::Own, "远程归属 Demo-Old".into())
+        (RepoOrigin::Own, "Remote owner Demo-Old".into())
     );
 
     // Owner matches mine but history is mostly external -> suspected Fork
@@ -1230,7 +1230,7 @@ fn classify_origin_all_branches() {
     };
     let (origin, reason) = git_inspector::classify_origin(&suspected_fork, &owners, None);
     assert_eq!(origin, RepoOrigin::Fork);
-    assert!(reason.contains("疑似 Fork"));
+    assert!(reason.contains("likely a fork"));
 
     // GitHub verified false overrides heuristic
     let verified_own = GitHealth {
@@ -1239,7 +1239,7 @@ fn classify_origin_all_branches() {
     };
     assert_eq!(
         git_inspector::classify_origin(&verified_own, &owners, None),
-        (RepoOrigin::Own, "GitHub 核验为自有仓库（Demo-Old）".into())
+        (RepoOrigin::Own, "GitHub verified as an owned repository (Demo-Old)".into())
     );
 
     // GitHub verified true with parent
@@ -1252,7 +1252,7 @@ fn classify_origin_all_branches() {
         git_inspector::classify_origin(&verified_fork, &owners, None),
         (
             RepoOrigin::Fork,
-            "GitHub 核验为 Fork（源自 vuejs/core）".into()
+            "GitHub verified as a fork (from vuejs/core)".into()
         )
     );
 
@@ -1263,7 +1263,7 @@ fn classify_origin_all_branches() {
     };
     assert_eq!(
         git_inspector::classify_origin(&with_upstream, &owners, None),
-        (RepoOrigin::Fork, "检测到 upstream 上游仓库".into())
+        (RepoOrigin::Fork, "Detected upstream repository".into())
     );
 
     // External owner -> ThirdParty
@@ -1275,7 +1275,7 @@ fn classify_origin_all_branches() {
     };
     assert_eq!(
         git_inspector::classify_origin(&third_party, &owners, None),
-        (RepoOrigin::ThirdParty, "外部仓库（归属 vercel）".into())
+        (RepoOrigin::ThirdParty, "Third-party repository (owned by vercel)".into())
     );
 
     // Empty my_owners fallbacks
@@ -1295,7 +1295,7 @@ fn classify_origin_all_branches() {
     };
     assert_eq!(
         git_inspector::classify_origin(&zero_self, &[], None),
-        (RepoOrigin::ThirdParty, "克隆自 vercel（非本机提交）".into())
+        (RepoOrigin::ThirdParty, "Cloned from vercel (no local commits)".into())
     );
     let unknown = GitHealth {
         root_author_is_self: Some(false),
@@ -1310,11 +1310,11 @@ fn classify_origin_all_branches() {
     // Manual override always takes precedence
     assert_eq!(
         git_inspector::classify_origin(&verified_fork, &owners, Some(RepoOrigin::Own)),
-        (RepoOrigin::Own, "手动标记".into())
+        (RepoOrigin::Own, "Manually marked".into())
     );
     assert_eq!(
         git_inspector::classify_origin(&mine, &owners, Some(RepoOrigin::ThirdParty)),
-        (RepoOrigin::ThirdParty, "手动标记".into())
+        (RepoOrigin::ThirdParty, "Manually marked".into())
     );
 }
 
@@ -1395,7 +1395,7 @@ fn git_inspect_origin_owner_upstream_and_author_ratio() {
     no_upstream.upstream_url = None;
     let (origin, reason) = git_inspector::classify_origin(&no_upstream, &["demo-old".into()], None);
     assert_eq!(origin, RepoOrigin::Fork);
-    assert!(reason.contains("疑似 Fork"));
+    assert!(reason.contains("likely a fork"));
 }
 
 #[test]
@@ -1444,7 +1444,7 @@ fn meta_origin_override_set_clear_and_rescan_keeps() {
     let updated = super::commands::patch_one(&f.s, &a.project_id, set_patch).unwrap();
     assert_eq!(updated.meta.origin_override, Some(RepoOrigin::Fork));
     assert_eq!(updated.repo_origin, RepoOrigin::Fork);
-    assert_eq!(updated.origin_reason, "手动标记");
+    assert_eq!(updated.origin_reason, "Manually marked");
 
     // Omitting keeps existing override
     let keep = super::commands::patch_one(&f.s, &a.project_id, omitted).unwrap();
@@ -1465,7 +1465,7 @@ fn meta_origin_override_set_clear_and_rescan_keeps() {
     let cleared = super::commands::patch_one(&f.s, &a.project_id, clear_patch).unwrap();
     assert_eq!(cleared.meta.origin_override, None);
     assert_eq!(cleared.repo_origin, RepoOrigin::Own);
-    assert_eq!(cleared.origin_reason, "本地目录（无 Git）");
+    assert_eq!(cleared.origin_reason, "Local folder (no Git)");
 }
 
 #[test]
@@ -1667,7 +1667,7 @@ fn jetbrains_xml_detect_strip_backup_and_running_skip() {
     let skipped =
         ide_links::cleanup_jetbrains_file(&xml_path, &target, home, true, "WebStorm 2026.2");
     assert_eq!(skipped.status, ide_links::IdeCleanupStatus::Skipped);
-    assert!(skipped.message.contains("正在运行"));
+    assert!(skipped.message.contains("is running"));
     assert_eq!(fs::read_to_string(&xml_path).unwrap(), xml);
     assert!(!PathBuf::from(format!("{}.projtidy.bak", xml_path.to_string_lossy())).exists());
 
@@ -1735,7 +1735,7 @@ fn vscode_sqlite_detect_update_backup_and_running_skip() {
     // Running == true skips without altering DB or creating backup
     let skipped = ide_links::cleanup_vscode_file(&db_path, &target, true, "Trae");
     assert_eq!(skipped.status, ide_links::IdeCleanupStatus::Skipped);
-    assert!(skipped.message.contains("正在运行"));
+    assert!(skipped.message.contains("is running"));
     let backup = PathBuf::from(format!("{}.projtidy.bak", db_path.to_string_lossy()));
     assert!(!backup.exists());
 
@@ -1808,7 +1808,7 @@ fn orca_json_parse_filters_hidden_and_flags_active_agents() {
     assert_eq!(live.active_worktrees, 1);
     assert_eq!(live.active_agents, 1);
     assert!(!live.cleanable);
-    assert!(live.note.contains("1 个活跃 Agent"));
+    assert!(live.note.contains("1 active agent"));
 
     let idle = &map["/tmp/ws/idle-proj"];
     assert_eq!(idle.active_worktrees, 1);
@@ -2084,6 +2084,7 @@ fn github_inherit_metadata_preserves_meta_and_ai() {
                 confidence: 0.9,
                 analyzed_at: 999,
                 provider: "deepseek".into(),
+                locale: None,
             }),
         }],
     };
@@ -2330,7 +2331,7 @@ fn github_sync_no_upstream_first_push_sets_tracking() {
     assert_eq!(diff.branch.as_deref(), Some("feat-demo"));
     assert!(diff.upstream.is_none());
     assert_eq!(diff.ahead_count, 1);
-    assert!(diff.summary.contains("自动建立上游追踪"));
+    assert!(diff.summary.contains("upstream tracking"));
     assert!(diff.can_push);
 
     let (_out, after) =
@@ -2424,7 +2425,7 @@ fn github_sync_dirty_only_and_archived_block_push() {
         .push_blocked_reason
         .as_deref()
         .unwrap()
-        .contains("归档"));
+        .contains("archived"));
     assert!(super::github_repos::push_repo_at(&repo, "local-1", "demo-app", &work).is_err());
 }
 
@@ -2630,6 +2631,10 @@ fn github_validate_delete_confirmation_enforces_exact_match_and_owner() {
     .is_err());
 }
 
+fn ipc_payload(text: &str) -> serde_json::Value {
+    serde_json::from_str(text.strip_prefix(super::i18n_err::PREFIX).unwrap()).unwrap()
+}
+
 #[test]
 fn model_http_error_reports_provider_detail() {
     for body in [
@@ -2639,12 +2644,14 @@ fn model_http_error_reports_provider_detail() {
         r#"{"error":"Rate limit reached"}"#,
         "  Rate\nlimit \t reached  ",
     ] {
-        assert_eq!(
-            ai::format_http_error(429, body),
-            "模型服务 HTTP 429 · Rate limit reached"
-        );
+        let payload = ipc_payload(&ai::format_http_error(429, body));
+        assert_eq!(payload["code"], "ai.httpError");
+        assert_eq!(payload["fallback"], "Model service HTTP 429 · Rate limit reached");
+        assert_eq!(payload["params"]["status"], 429);
+        assert_eq!(payload["params"]["detail"], "Rate limit reached");
     }
-    assert_eq!(ai::format_http_error(502, "  "), "模型服务 HTTP 502");
+    let payload = ipc_payload(&ai::format_http_error(502, "  "));
+    assert_eq!(payload["fallback"], "Model service HTTP 502");
 }
 
 #[test]
@@ -2653,11 +2660,11 @@ fn model_http_error_masks_credentials_before_clipping() {
         "拒绝 sk-proj-private Bearer private AIzaprivate ghp_private https://host/?key=private Authorization: Bearer private {}",
         "错".repeat(300)
     );
-    let error = ai::format_http_error(401, &body);
-    let detail = error.strip_prefix("模型服务 HTTP 401 · 拒绝 ").unwrap();
+    let payload = ipc_payload(&ai::format_http_error(401, &body));
+    let detail = payload["params"]["detail"].as_str().unwrap();
     assert!(!detail.contains("private"));
-    assert_eq!(detail.matches("[已隐藏]").count(), 6);
-    assert_eq!(detail.chars().count() + 3, 160);
+    assert_eq!(detail.matches("[redacted]").count(), 6);
+    assert_eq!(detail.chars().count(), 160);
 }
 
 #[test]
@@ -2690,12 +2697,111 @@ fn ai_parse_tolerates_nulls_casing_synonyms_and_array_trailing_commas() {
     assert_eq!(parsed2.recommended_action, Recommendation::Trash);
     assert_eq!(parsed2.features, vec!["功能一", "功能二"]);
 
-    assert!(ai::is_retryable_error("模型服务 HTTP 429 · Rate limit"));
-    assert!(ai::is_retryable_error("连接模型服务超时（90s）"));
-    assert!(!ai::is_retryable_error(
-        "模型服务 HTTP 402 · Insufficient Balance"
-    ));
-    assert!(!ai::is_retryable_error(
-        "模型服务 HTTP 401 · Invalid API key"
-    ));
+    assert!(ai::is_retryable_error(&ai::format_http_error(
+        429,
+        r#"{"message":"Rate limit"}"#
+    )));
+    assert!(ai::is_retryable_error(&super::i18n_err::msg(
+        "ai.timeout",
+        "Timed out connecting to the model service"
+    )));
+    assert!(!ai::is_retryable_error(&ai::format_http_error(
+        402,
+        r#"{"message":"Insufficient Balance"}"#
+    )));
+    assert!(!ai::is_retryable_error(&ai::format_http_error(
+        401,
+        r#"{"message":"Invalid API key"}"#
+    )));
+}
+
+#[test]
+fn locale_defaults_and_legacy_config_cache_compat() {
+    assert_eq!(Locale::default(), Locale::System);
+    assert_eq!(Locale::System.resolved(), "en");
+    assert_eq!(Locale::En.resolved(), "en");
+    assert_eq!(Locale::ZhCn.resolved(), "zh-CN");
+    assert_eq!(serde_json::to_string(&Locale::System).unwrap(), "\"system\"");
+    assert_eq!(serde_json::to_string(&Locale::En).unwrap(), "\"en\"");
+    assert_eq!(serde_json::to_string(&Locale::ZhCn).unwrap(), "\"zh-CN\"");
+    assert_eq!(normalize_locale(Some("zh-CN")), Some("zh-CN"));
+    assert_eq!(normalize_locale(Some("zh")), Some("zh-CN"));
+    assert_eq!(normalize_locale(Some("en-US")), Some("en"));
+    assert_eq!(normalize_locale(Some("  ")), None);
+
+    let legacy_config: AppConfig = serde_json::from_str(
+        r#"{"scanRoots":[],"targetDir":"/tmp/out","mode":"unified","artifactRules":[],"ignoredPaths":[],"ai":{"provider":"deepseek","baseUrl":"https://api.deepseek.com","model":"deepseek-chat","models":[]}}"#,
+    )
+    .unwrap();
+    assert_eq!(legacy_config.locale, Locale::System);
+
+    let legacy_assessment: AiAssessment = serde_json::from_str(
+        r#"{"summary":"Legacy","category":"active","recommendedAction":"keep","reason":"ok","confidence":0.8,"analyzedAt":1,"provider":"deepseek"}"#,
+    )
+    .unwrap();
+    assert_eq!(legacy_assessment.locale, None);
+}
+
+#[test]
+fn providers_include_overseas_presets_and_keep_existing_serde() {
+    assert_eq!(serde_json::to_string(&Provider::Deepseek).unwrap(), "\"deepseek\"");
+    assert_eq!(serde_json::to_string(&Provider::OpenaiCompatible).unwrap(), "\"openai_compatible\"");
+    assert_eq!(serde_json::to_string(&Provider::Gemini).unwrap(), "\"gemini\"");
+    assert_eq!(serde_json::to_string(&Provider::Ollama).unwrap(), "\"ollama\"");
+    assert_eq!(serde_json::to_string(&Provider::Openai).unwrap(), "\"openai\"");
+    assert_eq!(serde_json::to_string(&Provider::Anthropic).unwrap(), "\"anthropic\"");
+    assert_eq!(serde_json::to_string(&Provider::Openrouter).unwrap(), "\"openrouter\"");
+
+    let f = Fixture::new();
+    for (provider, account) in [
+        (Provider::Openai, "openai"),
+        (Provider::Anthropic, "anthropic"),
+        (Provider::Openrouter, "openrouter"),
+    ] {
+        let ai = AiConfig {
+            provider,
+            base_url: "https://example.org/v1".into(),
+            model: "model".into(),
+            models: vec![],
+        };
+        f.s.set_key(&ai, Some(format!("key-{account}"))).unwrap();
+        assert_eq!(f.s.key(&ai).unwrap(), Some(format!("key-{account}")));
+        f.s.set_key(&ai, None).unwrap();
+    }
+}
+
+#[test]
+fn bilingual_instructions_and_localized_parse_persist_locale() {
+    assert!(ai::instruction("en").contains("20–45 words"));
+    assert!(ai::instruction("zh-CN").contains("35–90 字"));
+    let parsed = ai::parse_localized(ANSWER, "openai".into(), "zh-CN").unwrap();
+    assert_eq!(parsed.locale.as_deref(), Some("zh-CN"));
+    let parsed_en = ai::parse_localized(ANSWER, "anthropic".into(), "en").unwrap();
+    assert_eq!(parsed_en.locale.as_deref(), Some("en"));
+    let brief_en = ai::brief_for_locale(
+        &Fixture::new().scan().projects.remove(0),
+        "en",
+    )
+    .unwrap()
+    .brief;
+    assert!(brief_en.contains("Source paths") || brief_en.contains("App & modules"));
+}
+
+#[test]
+fn structured_ipc_errors_round_trip_and_extract_outer_context() {
+    let raw = super::i18n_err::msg_with(
+        "github.syncFailed",
+        "Failed to sync GitHub repos: rate limited",
+        &[("detail", serde_json::json!("rate limited"))],
+    );
+    assert!(raw.starts_with(super::i18n_err::PREFIX));
+    let payload: serde_json::Value =
+        serde_json::from_str(raw.strip_prefix(super::i18n_err::PREFIX).unwrap()).unwrap();
+    assert_eq!(payload["code"], "github.syncFailed");
+    assert_eq!(payload["params"]["detail"], "rate limited");
+    assert_eq!(payload["fallback"], "Failed to sync GitHub repos: rate limited");
+
+    let wrapped = anyhow::anyhow!("outer context: {raw}: underlying io error").to_string();
+    assert_eq!(super::i18n_err::extract(&wrapped), raw);
+    assert_eq!(super::i18n_err::extract("plain error"), "plain error");
 }

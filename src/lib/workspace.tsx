@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { api } from './api'
+import { applyLocale, currentResolvedLocale, type AppLocale, type ResolvedLocale } from '../i18n'
 import { byGroup, bytes, plan, providers, sum } from './format'
 import type {
   ActionLogEntry,
@@ -47,6 +49,7 @@ export type AiProgress = AiBatchSummary & {
 type Notice = { text: string; bad?: boolean; path?: string }
 type Prompt = { title: string; detail: string; label: string; accept: () => void }
 export function useController() {
+  const { t } = useTranslation()
   const [view, setView] = useState<View>('projects')
   const [left, setLeft] = useState(true)
   const [right, setRight] = useState(true)
@@ -60,6 +63,7 @@ export function useController() {
   const [theme, setTheme] = useState<Theme>(
     () => (localStorage.getItem('projtidy-theme') as Theme) || 'system',
   )
+  const [resolvedLocale, setResolvedLocale] = useState<ResolvedLocale>(() => currentResolvedLocale())
   const [report, setReport] = useState<ScanReport>({ projects: [], warnings: [], scannedAt: 0 })
   const [githubInventory, setGithubInventory] = useState<GithubInventory>({
     login: '',
@@ -81,6 +85,27 @@ export function useController() {
   const aiAbortRef = useRef(false)
   const lock = useRef(false)
   const [dirty, setDirty] = useState(false)
+
+  function applyLocaleSetting(setting: AppLocale): ResolvedLocale {
+    const resolved = applyLocale(setting)
+    setResolvedLocale(resolved)
+    return resolved
+  }
+
+  async function changeLocale(setting: AppLocale): Promise<ResolvedLocale> {
+    const previous = (config?.locale ?? 'system') as AppLocale
+    const resolved = applyLocaleSetting(setting)
+    if (config) {
+      try {
+        const saved = await api.saveConfig({ ...config, locale: setting })
+        setConfig(saved)
+      } catch (e) {
+        applyLocaleSetting(previous)
+        throw e
+      }
+    }
+    return resolved
+  }
 
   useEffect(() => {
     localStorage.setItem('projtidy-left-width', String(leftWidth))
@@ -119,11 +144,11 @@ export function useController() {
   }, [theme])
   useEffect(() => {
     if (!notice) return
-    const t = setTimeout(() => notify(undefined), notice.path || notice.bad ? 9000 : 3400)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => notify(undefined), notice.path || notice.bad ? 9000 : 3400)
+    return () => clearTimeout(timer)
   }, [notice])
   function fail(e: unknown) {
-    notify({ text: String(e), bad: true })
+    notify({ text: e instanceof Error ? e.message : String(e), bad: true })
   }
   async function run(label: string, job: () => Promise<unknown>) {
     if (lock.current) return
@@ -139,8 +164,10 @@ export function useController() {
     }
   }
   function load() {
-    void run('加载工作区', async () => {
-      setConfig(await api.config())
+    void run('load', async () => {
+      const cfg = await api.config()
+      applyLocaleSetting((cfg.locale ?? 'system') as AppLocale)
+      setConfig(cfg)
       await Promise.all([
         api.inventory().then(setReport),
         api.logs().then(setLogs),
@@ -159,32 +186,40 @@ export function useController() {
     projects.filter((p) => p.duplicateGroupId),
     (p) => p.duplicateGroupId!,
   )
-  function go(next: View, t: Target = {}) {
+  function go(next: View, targetNext: Target = {}) {
     if (view === 'settings' && next === view) {
-      if (t.id) document.getElementById(t.id)?.scrollIntoView({ block: 'center' })
+      if (targetNext.id) document.getElementById(targetNext.id)?.scrollIntoView({ block: 'center' })
       return
     }
     const change = () => {
       setDirty(false)
       setView(next)
-      setTarget(t)
+      setTarget(targetNext)
     }
     if (dirty && view === 'settings' && next !== 'settings') {
       ask({
-        title: '放弃未保存的设置？',
-        detail: '离开后，本次编辑的配置和未保存的密钥将丢失。',
-        label: '放弃并离开',
-        accept: change,
+        title: t('projects:workspace.discardTitle'),
+        detail: t('projects:workspace.discardDetail'),
+        label: t('projects:workspace.discardLeave'),
+        accept: () => {
+          applyLocaleSetting((config?.locale ?? 'system') as AppLocale)
+          change()
+        },
       })
     } else change()
   }
   function scan() {
     if (dirty) {
-      notify({ text: '请先保存设置或撤销修改，再重新扫描。' })
+      notify({ text: t('projects:workspace.saveSettingsFirst') })
       return
     }
-    void run('扫描中', async () => {
-      setProgress({ phase: 'discover', current: '准备扫描目录', completed: 0, total: 0 })
+    void run('scan', async () => {
+      setProgress({
+        phase: 'discover',
+        current: t('projects:workspace.scanPrepare'),
+        completed: 0,
+        total: 0,
+      })
       try {
         const off = await api.progress(setProgress)
         try {
@@ -193,12 +228,12 @@ export function useController() {
           setReport(next)
           const keep = queue.filter((q) => next.projects.some((p) => p.id === q.projectId))
           setQueue(keep)
+          const base = t('projects:workspace.scanDone', { count: next.projects.length })
           notify({
             text:
-              '扫描完成，共 ' +
-              next.projects.length +
-              ' 个项目' +
-              (keep.length !== queue.length ? '，已移除失效队列项' : ''),
+              keep.length !== queue.length
+                ? t('projects:workspace.scanDoneRemoved', { base })
+                : base,
           })
           if (next.warnings.length) go('overview')
         } finally {
@@ -213,7 +248,10 @@ export function useController() {
     await Promise.all([
       api.inventory().then(setReport),
       api.logs().then(setLogs),
-      api.config().then(setConfig),
+      api.config().then((cfg) => {
+        setConfig(cfg)
+        applyLocaleSetting((cfg.locale ?? 'system') as AppLocale)
+      }),
       api
         .githubInventory()
         .then(setGithubInventory)
@@ -228,12 +266,13 @@ export function useController() {
     }))
   }
   function syncGithub() {
-    void run('同步 GitHub 仓库', async () => {
+    void run('syncGithub', async () => {
       await edits.current
       const next = await api.syncGithubRepos()
       setGithubInventory(next)
+      const account = next.login ? ` (@${next.login})` : ''
       notify({
-        text: `已同步 ${next.repos.length} 个 GitHub 仓库${next.login ? `（@${next.login}）` : ''}`,
+        text: t('github:workspace.synced', { count: next.repos.length, account }),
       })
     })
   }
@@ -251,7 +290,7 @@ export function useController() {
   }
   function setGithubArchived(ids: string[], archived: boolean) {
     if (!ids.length) return
-    void run(archived ? '归档 GitHub 仓库' : '取消归档 GitHub 仓库', async () => {
+    void run(archived ? 'archiveGithub' : 'unarchiveGithub', async () => {
       const updated: GithubRepoRecord[] = []
       let failed = 0
       for (const id of ids) {
@@ -265,31 +304,44 @@ export function useController() {
       if (updated.length) updateGithub(updated)
       notify({
         text: failed
-          ? `${archived ? '归档' : '取消归档'}完成 ${updated.length} 个，失败 ${failed} 个`
-          : `已${archived ? '归档' : '取消归档'} ${updated.length} 个 GitHub 仓库`,
+          ? t(
+              archived
+                ? 'github:workspace.archivePartial'
+                : 'github:workspace.unarchivePartial',
+              { updated: updated.length, failed },
+            )
+          : t(
+              archived ? 'github:workspace.archiveDone' : 'github:workspace.unarchiveDone',
+              { count: updated.length },
+            ),
         bad: failed > 0,
       })
     })
   }
   function setGithubVisibility(repoId: string, isPrivate: boolean) {
-    void run('切换仓库可见性', async () => {
+    void run('toggleVisibility', async () => {
       const updated = await api.setGithubRepoVisibility(repoId, isPrivate)
       updateGithub([updated])
-      notify({ text: `已将 ${updated.nameWithOwner} 设为${isPrivate ? '私有' : '公开'}` })
+      notify({
+        text: t('github:workspace.visibilityChanged', {
+          name: updated.nameWithOwner,
+          visibility: t(isPrivate ? 'github:visibility.private' : 'github:visibility.public'),
+        }),
+      })
     })
   }
   function cloneGithubRepo(repo: GithubRepoRecord, category: Category) {
-    void run('正在克隆仓库', async () => {
+    void run('cloneGithub', async () => {
       const dest = await api.cloneGithubRepo(repo.id, category)
       notify({
-        text: `已克隆 ${repo.nameWithOwner} 到本地（点击右侧刷新磁盘盘点可建立关联）`,
+        text: t('github:workspace.cloned', { name: repo.nameWithOwner }),
         path: dest,
       })
     })
   }
   async function pushGithubRepo(repoId: string, projectId: string): Promise<PushResult | undefined> {
     let result: PushResult | undefined
-    await run('正在推送到云端', async () => {
+    await run('pushGithub', async () => {
       const res = await api.pushGithubRepo(repoId, projectId)
       update([res.project])
       updateGithub([res.repo])
@@ -298,7 +350,10 @@ export function useController() {
         .then(setLogs)
         .catch(() => {})
       notify({
-        text: `已推送 ${res.diff.branch || 'HEAD'} 到 ${res.repo.nameWithOwner}`,
+        text: t('github:workspace.pushed', {
+          branch: res.diff.branch || 'HEAD',
+          repo: res.repo.nameWithOwner,
+        }),
       })
       result = res
     })
@@ -306,7 +361,7 @@ export function useController() {
   }
   async function deleteGithubRepo(repo: GithubRepoRecord, confirmNwo: string): Promise<boolean> {
     let ok = false
-    await run('正在删除云端仓库', async () => {
+    await run('deleteGithub', async () => {
       await api.deleteGithubRepo(repo.id, confirmNwo)
       setGithubInventory((prev) => ({
         ...prev,
@@ -317,7 +372,7 @@ export function useController() {
         .then(setLogs)
         .catch(() => {})
       notify({
-        text: `已永久删除远端仓库 ${repo.nameWithOwner}（本地硬盘代码未受影响）`,
+        text: t('github:workspace.deleted', { name: repo.nameWithOwner }),
       })
       ok = true
     })
@@ -332,12 +387,12 @@ export function useController() {
   }
   function enqueue(rows: PlannedAction[], openModal = false) {
     if (openModal && dirty) {
-      notify({ text: '请先保存设置或撤销修改' })
+      notify({ text: t('common:queue.saveFirst') })
       return
     }
     const valid = rows.filter((a) => a.action !== 'clean_artifacts' || a.artifactPaths.length)
     if (!valid.length) {
-      notify({ text: '没有符合条件的项目或已选产物' })
+      notify({ text: t('common:queue.empty') })
       return
     }
     const ids = new Set(valid.map((a) => a.projectId))
@@ -347,13 +402,12 @@ export function useController() {
       setModal(true)
       return
     }
+    const base = t('projects:workspace.queueAdded', { count: valid.length })
     notify({
       text:
-        '已加入队列 ' +
-        valid.length +
-        ' 项' +
-        (retained.length < queue.length ? '，已替换相同项目的旧操作' : '') +
-        '，尚未执行',
+        retained.length < queue.length
+          ? t('projects:workspace.queueReplaced', { base })
+          : base,
     })
   }
   function cleanNow(
@@ -361,7 +415,7 @@ export function useController() {
     instant = false,
   ) {
     if (dirty) {
-      notify({ text: '请先保存设置或撤销修改' })
+      notify({ text: t('common:queue.saveFirst') })
       return
     }
     const planned: PlannedAction[] = []
@@ -380,11 +434,11 @@ export function useController() {
       })
     }
     if (!planned.length) {
-      notify({ text: '没有可清理的构建产物' })
+      notify({ text: t('projects:workspace.noCleanable') })
       return
     }
     const exec = () =>
-      void run('正在瘦身', async () => {
+      void run('cleanNow', async () => {
         const outcome = await api.execute(planned, false)
         const freed = sum(outcome.logs, (l) => l.freedBytes)
         const ok = outcome.logs.filter((l) => l.status === 'success').length
@@ -395,9 +449,10 @@ export function useController() {
         )
         await refresh()
         notify({
-          text: failed
-            ? `瘦身部分完成 · 已清理 ${ok} 项产物，释放 ${bytes(freed)}，请查看操作日志`
-            : `瘦身完成 · 已清理 ${ok} 项产物，释放 ${bytes(freed)}（已移入废纸篓）`,
+          text: t(
+            failed ? 'projects:workspace.cleanPartial' : 'projects:workspace.cleanDone',
+            { count: ok, size: bytes(freed) },
+          ),
           bad: failed,
         })
       })
@@ -406,9 +461,13 @@ export function useController() {
       return
     }
     ask({
-      title: `立即瘦身 ${planned.length} 个项目？`,
-      detail: `将把 ${dirCount} 个构建/依赖产物目录（预计释放 ${bytes(estBytes)}）移入 macOS 废纸篓，不会修改源码；如需恢复可在 Finder 废纸篓放回或重新安装依赖。`,
-      label: '立即瘦身',
+      title: t('projects:workspace.cleanConfirmTitle', { count: planned.length }),
+      detail: t('projects:workspace.cleanConfirmDetail', {
+        count: planned.length,
+        dirs: dirCount,
+        size: bytes(estBytes),
+      }),
+      label: t('projects:workspace.cleanConfirmLabel'),
       accept: exec,
     })
   }
@@ -446,10 +505,12 @@ export function useController() {
     setAiProgress((prev) => prev && { ...prev, cancelled: true })
   }
   function analyze(items: ProjectRecord[]) {
-    runAnalysis('local', items, async (id) => update([await api.analyze(id)]))
+    runAnalysis('local', items, async (id) => update([await api.analyze(id, resolvedLocale)]))
   }
   function analyzeGithub(items: GithubRepoRecord[]) {
-    runAnalysis('github', items, async (id) => updateGithub([await api.analyzeGithubRepo(id)]))
+    runAnalysis('github', items, async (id) =>
+      updateGithub([await api.analyzeGithubRepo(id, resolvedLocale)]),
+    )
   }
   function runAnalysis(
     scope: AiProgress['scope'],
@@ -458,24 +519,26 @@ export function useController() {
   ) {
     if (!config || !items.length) return
     if (dirty) {
-      notify({ text: '请先保存模型设置或撤销修改' })
+      notify({ text: t('projects:workspace.saveModelFirst') })
       return
     }
     const ai = config.ai
-    if (!ai.hasApiKey && ['deepseek', 'gemini'].includes(ai.provider)) {
+    if (!ai.hasApiKey && ['deepseek', 'gemini', 'openai', 'anthropic', 'openrouter'].includes(ai.provider)) {
       ask({
-        title: '尚未配置 ' + providers[ai.provider] + ' 密钥',
-        detail: scope === 'github'
-          ? '可在设置中连接模型，以便分析 GitHub 仓库 README。'
-          : '可在设置中连接模型，或导出脱敏摘要后导入分析结果。',
-        label: '前往设置',
+        title: t('projects:workspace.apiKeyMissingTitle', { provider: providers[ai.provider] }),
+        detail: t(
+          scope === 'github'
+            ? 'projects:workspace.apiKeyMissingGithub'
+            : 'projects:workspace.apiKeyMissingLocal',
+        ),
+        label: t('projects:workspace.goSettings'),
         accept: () => go('settings', { id: 'ai-settings' }),
       })
       return
     }
     const total = items.length
     const github = scope === 'github'
-    void run(github ? 'AI 分析 GitHub 仓库' : 'AI 分析中', async () => {
+    void run(github ? 'aiAnalyzeGithub' : 'aiAnalyze', async () => {
       clearAiBatchSummary()
       aiAbortRef.current = false
       let succeeded = 0
@@ -499,7 +562,7 @@ export function useController() {
             clearAiError(id)
             succeeded++
           } catch (e) {
-            const error = String(e)
+            const error = e instanceof Error ? e.message : String(e)
             setAiErrors((prev) => ({ ...prev, [id]: error }))
             failed = [...failed, { id, name, error }]
           }
@@ -512,27 +575,42 @@ export function useController() {
       if (total > 1 && (cancelled || failed.length)) {
         setAiBatchSummary({ scope, total, succeeded, failed, cancelled })
         notify({
-          text: `AI 分析${cancelled ? '已提前停止' : '完成'}：成功 ${succeeded} 项，失败 ${failed.length} 项`,
+          text: t('projects:workspace.aiSummary', {
+            status: t(
+              cancelled
+                ? 'projects:workspace.aiSummaryStopped'
+                : 'projects:workspace.aiSummaryDone',
+            ),
+            succeeded,
+            failed: failed.length,
+          }),
           bad: failed.length > 0,
         })
       } else if (failed.length) {
         fail(failed[0].error)
       } else {
-        notify({ text: `已分析 ${succeeded} 个${github ? ' GitHub 仓库' : '项目'}` })
+        notify({
+          text: t(
+            github ? 'projects:workspace.aiDoneGithub' : 'projects:workspace.aiDoneLocal',
+            { count: succeeded },
+          ),
+        })
       }
     })
   }
   function exportBriefs(ids?: string[]) {
-    void run('导出摘要', async () => {
+    void run('exportBriefs', async () => {
       const path = await api.saveJson()
       if (path) {
         const n = await api.exportBriefs(path, ids)
-        notify({ text: '已导出 ' + n + ' 份摘要，请审阅后再分享', path })
+        notify({ text: t('projects:workspace.briefsExported', { count: n }), path })
       }
     })
   }
   function exportIndex() {
-    void run('导出索引', async () => notify({ text: '已生成项目索引', path: await api.index() }))
+    void run('exportIndex', async () =>
+      notify({ text: t('projects:workspace.indexGenerated'), path: await api.index() }),
+    )
   }
   return {
     view,
@@ -550,6 +628,9 @@ export function useController() {
     target,
     theme,
     setTheme,
+    locale: (config?.locale ?? 'system') as AppLocale,
+    resolvedLocale,
+    changeLocale,
     config,
     setConfig,
     dirty,

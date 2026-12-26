@@ -1,4 +1,5 @@
 use crate::{
+    i18n_err,
     models::{IdeKind, IdeLink},
     store::atomic,
 };
@@ -270,17 +271,17 @@ fn vscode_bundle_from_name(ide_name: &str) -> Option<&'static str> {
 
 fn jetbrains_note(running: bool) -> String {
     if running {
-        "检测到正在运行，删除时将安全跳过".into()
+        "Detected running; will be skipped safely during cleanup".into()
     } else {
-        "未运行，可备份后同步移除".into()
+        "Not running; can be backed up and removed".into()
     }
 }
 
 fn orca_note(active_agents: usize) -> String {
     if active_agents > 0 {
-        format!("检测到 {active_agents} 个活跃 Agent，默认跳过以防中断任务")
+        format!("Detected {active_agents} active agent(s); skipped by default to avoid interrupting tasks")
     } else {
-        "支持运行中热移除（Orca 侧边栏）".into()
+        "Supports hot removal while running (Orca sidebar)".into()
     }
 }
 
@@ -576,10 +577,19 @@ impl IdeIndex {
 }
 
 fn ensure_not_symlink_file(path: &Path) -> Result<()> {
-    let meta = path.symlink_metadata().context("无法读取配置文件元数据")?;
+    let meta = path.symlink_metadata().map_err(|_| {
+        anyhow::anyhow!(i18n_err::msg(
+            "ide.metaReadFailed",
+            "Unable to read config file metadata"
+        ))
+    })?;
     ensure!(
         meta.is_file() && !meta.is_symlink(),
-        "拒绝修改符号链接或非常规文件"
+        "{}",
+        i18n_err::msg(
+            "ide.symlinkOrSpecial",
+            "Refusing to modify symlinks or special files"
+        )
     );
     Ok(())
 }
@@ -589,10 +599,19 @@ fn backup_file(path: &Path) -> Result<PathBuf> {
     if let Ok(meta) = backup.symlink_metadata() {
         ensure!(
             meta.is_file() && !meta.is_symlink(),
-            "备份路径为符号链接，已拒绝覆盖"
+            "{}",
+            i18n_err::msg(
+                "ide.backupSymlink",
+                "Backup path is a symlink; refusing to overwrite"
+            )
         );
     }
-    fs::copy(path, &backup).context("创建配置备份失败")?;
+    fs::copy(path, &backup).map_err(|_| {
+        anyhow::anyhow!(i18n_err::msg(
+            "ide.backupFailed",
+            "Failed to create config backup"
+        ))
+    })?;
     Ok(backup)
 }
 
@@ -626,7 +645,12 @@ pub fn strip_jetbrains_xml_entries(
     project_path: &Path,
     home: &Path,
 ) -> Result<Option<String>> {
-    let doc = roxmltree::Document::parse(xml).context("无法解析 JetBrains XML 配置")?;
+    let doc = roxmltree::Document::parse(xml).map_err(|_| {
+        anyhow::anyhow!(i18n_err::msg(
+            "ide.invalidJetbrainsXml",
+            "Unable to parse JetBrains XML config"
+        ))
+    })?;
     let target = norm_path_str(&project_path.to_string_lossy());
     let mut ranges: Vec<(usize, usize)> = vec![];
     for node in doc.descendants() {
@@ -666,7 +690,12 @@ pub fn strip_jetbrains_xml_entries(
     for (s, e) in merged.into_iter().rev() {
         updated.replace_range(s..e, "");
     }
-    roxmltree::Document::parse(&updated).context("清理后 XML 校验失败，已放弃写回")?;
+    roxmltree::Document::parse(&updated).map_err(|_| {
+        anyhow::anyhow!(i18n_err::msg(
+            "ide.invalidCleanedXml",
+            "Cleaned XML failed validation; changes were discarded"
+        ))
+    })?;
     Ok(Some(updated))
 }
 
@@ -681,12 +710,16 @@ pub fn cleanup_jetbrains_file(
         return IdeCleanupOutcome {
             ide: ide_name.into(),
             status: IdeCleanupStatus::Skipped,
-            message: format!("跳过 {ide_name}：检测到 IDE 正在运行，请关闭后重试以防配置被覆写"),
+            message: format!(
+                "Skipped {ide_name}: IDE is running; close it and retry to avoid overwriting config"
+            ),
         };
     }
     let result = (|| -> Result<bool> {
         ensure_not_symlink_file(xml_path)?;
-        let raw = fs::read_to_string(xml_path).context("读取 XML 失败")?;
+        let raw = fs::read_to_string(xml_path).map_err(|_| {
+            anyhow::anyhow!(i18n_err::msg("ide.readXmlFailed", "Failed to read XML"))
+        })?;
         let Some(updated) = strip_jetbrains_xml_entries(&raw, project_path, home)? else {
             return Ok(false);
         };
@@ -698,17 +731,17 @@ pub fn cleanup_jetbrains_file(
         Ok(true) => IdeCleanupOutcome {
             ide: ide_name.into(),
             status: IdeCleanupStatus::Cleaned,
-            message: format!("已备份并清理 {ide_name} 最近项目记录"),
+            message: format!("Backed up and cleaned recent project records for {ide_name}"),
         },
         Ok(false) => IdeCleanupOutcome {
             ide: ide_name.into(),
             status: IdeCleanupStatus::Skipped,
-            message: format!("跳过 {ide_name}：配置文件中已无该项记录"),
+            message: format!("Skipped {ide_name}: no matching record in config"),
         },
         Err(e) => IdeCleanupOutcome {
             ide: ide_name.into(),
             status: IdeCleanupStatus::Failed,
-            message: format!("清理 {ide_name} 失败：{e}"),
+            message: format!("Failed to clean {ide_name}: {}", i18n_err::extract(&e.to_string())),
         },
     }
 }
@@ -723,7 +756,9 @@ pub fn cleanup_vscode_file(
         return IdeCleanupOutcome {
             ide: ide_name.into(),
             status: IdeCleanupStatus::Skipped,
-            message: format!("跳过 {ide_name}：检测到 IDE 正在运行，已跳过修改数据库防损坏"),
+            message: format!(
+                "Skipped {ide_name}: IDE is running; database was not modified to prevent corruption"
+            ),
         };
     }
     let target = norm_path_str(&project_path.to_string_lossy());
@@ -734,7 +769,9 @@ pub fn cleanup_vscode_file(
                 db_path,
                 OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
             )
-            .context("打开 SQLite 失败")?;
+            .map_err(|_| {
+                anyhow::anyhow!(i18n_err::msg("ide.sqliteOpenFailed", "Failed to open SQLite database"))
+            })?;
             let _ = conn.busy_timeout(Duration::from_millis(500));
             let raw: String = match conn.query_row(
                 "SELECT value FROM ItemTable WHERE key = 'history.recentlyOpenedPathsList'",
@@ -743,9 +780,19 @@ pub fn cleanup_vscode_file(
             ) {
                 Ok(v) => v,
                 Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(false),
-                Err(e) => return Err(e).context("读取最近项目记录失败"),
+                Err(e) => {
+                    return Err(e).context(i18n_err::msg(
+                        "ide.recentReadFailed",
+                        "Failed to read recent project records",
+                    ))
+                }
             };
-            let mut json: Value = serde_json::from_str(&raw).context("解析最近项目 JSON 失败")?;
+            let mut json: Value = serde_json::from_str(&raw).map_err(|_| {
+                anyhow::anyhow!(i18n_err::msg(
+                    "ide.recentJsonInvalid",
+                    "Failed to parse recent project JSON"
+                ))
+            })?;
             let Some(entries) = json.get_mut("entries").and_then(Value::as_array_mut) else {
                 return Ok(false);
             };
@@ -769,32 +816,52 @@ pub fn cleanup_vscode_file(
             db_path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
-        .context("打开 SQLite 写入模式失败")?;
+        .map_err(|_| {
+            anyhow::anyhow!(i18n_err::msg(
+                "ide.sqliteWriteOpenFailed",
+                "Failed to open SQLite database for writing"
+            ))
+        })?;
         let _ = conn.busy_timeout(Duration::from_millis(500));
-        let tx = conn.transaction().context("开启数据库事务失败")?;
+        let tx = conn.transaction().map_err(|_| {
+            anyhow::anyhow!(i18n_err::msg(
+                "ide.sqliteTxFailed",
+                "Failed to start database transaction"
+            ))
+        })?;
         tx.execute(
             "UPDATE ItemTable SET value = ?1 WHERE key = 'history.recentlyOpenedPathsList'",
             [updated_json],
         )
-        .context("更新最近项目记录失败")?;
-        tx.commit().context("提交数据库事务失败")?;
+        .map_err(|_| {
+            anyhow::anyhow!(i18n_err::msg(
+                "ide.recentUpdateFailed",
+                "Failed to update recent project records"
+            ))
+        })?;
+        tx.commit().map_err(|_| {
+            anyhow::anyhow!(i18n_err::msg(
+                "ide.sqliteCommitFailed",
+                "Failed to commit database transaction"
+            ))
+        })?;
         Ok(true)
     })();
     match result {
         Ok(true) => IdeCleanupOutcome {
             ide: ide_name.into(),
             status: IdeCleanupStatus::Cleaned,
-            message: format!("已备份并清理 {ide_name} 最近项目记录"),
+            message: format!("Backed up and cleaned recent project records for {ide_name}"),
         },
         Ok(false) => IdeCleanupOutcome {
             ide: ide_name.into(),
             status: IdeCleanupStatus::Skipped,
-            message: format!("跳过 {ide_name}：数据库中已无该项记录"),
+            message: format!("Skipped {ide_name}: no matching record in database"),
         },
         Err(e) => IdeCleanupOutcome {
             ide: ide_name.into(),
             status: IdeCleanupStatus::Failed,
-            message: format!("清理 {ide_name} 失败：{e}"),
+            message: format!("Failed to clean {ide_name}: {}", i18n_err::extract(&e.to_string())),
         },
     }
 }
@@ -839,14 +906,14 @@ fn cleanup_orca_link(link: &IdeLink) -> IdeCleanupOutcome {
         return IdeCleanupOutcome {
             ide: link.ide.clone(),
             status: IdeCleanupStatus::Skipped,
-            message: "跳过 Orca：检测到活跃 Agent 会话，请先在 Orca 中关闭".into(),
+            message: "Skipped Orca: active agent session detected; close it in Orca first".into(),
         };
     }
     let Some(orca) = find_orca_bin() else {
         return IdeCleanupOutcome {
             ide: link.ide.clone(),
             status: IdeCleanupStatus::Skipped,
-            message: "跳过 Orca：未检测到本地 orca 命令".into(),
+            message: "Skipped Orca: local orca command not found".into(),
         };
     };
     if let Some(agents) = live_orca_agent_count(&orca, &link.record_id) {
@@ -854,7 +921,7 @@ fn cleanup_orca_link(link: &IdeLink) -> IdeCleanupOutcome {
             return IdeCleanupOutcome {
                 ide: link.ide.clone(),
                 status: IdeCleanupStatus::Skipped,
-                message: "跳过 Orca：检测到活跃 Agent 会话，请先在 Orca 中关闭".into(),
+                message: "Skipped Orca: active agent session detected; close it in Orca first".into(),
             };
         }
     }
@@ -872,14 +939,24 @@ fn cleanup_orca_link(link: &IdeLink) -> IdeCleanupOutcome {
             ]),
             HIDE_TIMEOUT,
         )
-        .context("orca repo hide 执行失败或超时")?;
-        let val: Value = serde_json::from_str(&out).context("orca 返回无效 JSON")?;
+        .ok_or_else(|| {
+            anyhow::anyhow!(i18n_err::msg(
+                "ide.orcaHideFailed",
+                "orca repo hide failed or timed out"
+            ))
+        })?;
+        let val: Value = serde_json::from_str(&out).map_err(|_| {
+            anyhow::anyhow!(i18n_err::msg(
+                "ide.orcaInvalidJson",
+                "orca returned invalid JSON"
+            ))
+        })?;
         if val.get("ok").and_then(Value::as_bool) != Some(true) {
             let err = val
                 .pointer("/error/message")
                 .or_else(|| val.get("error"))
                 .and_then(Value::as_str)
-                .unwrap_or("未知错误");
+                .unwrap_or("unknown error");
             bail!("{err}");
         }
         Ok(())
@@ -888,12 +965,12 @@ fn cleanup_orca_link(link: &IdeLink) -> IdeCleanupOutcome {
         Ok(()) => IdeCleanupOutcome {
             ide: link.ide.clone(),
             status: IdeCleanupStatus::Cleaned,
-            message: "已从 Orca 侧边栏移除".into(),
+            message: "Removed from Orca sidebar".into(),
         },
         Err(e) => IdeCleanupOutcome {
             ide: link.ide.clone(),
             status: IdeCleanupStatus::Failed,
-            message: format!("清理 Orca 失败：{e}"),
+            message: format!("Failed to clean Orca: {}", i18n_err::extract(&e.to_string())),
         },
     }
 }

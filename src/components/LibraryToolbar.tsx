@@ -1,4 +1,5 @@
 import type { CSSProperties, RefObject } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   PanelLeft,
   PanelRight,
@@ -23,29 +24,20 @@ import {
   X,
   LoaderCircle,
 } from 'lucide-react'
+import { translate } from '../i18n'
 import { entries, origins, risks } from '../lib/format'
-import { cardZoom, sorting, type SortDir, type SortKey } from '../lib/library'
+import { cardZoom, sortKeys, sorting, type SortDir, type SortKey } from '../lib/library'
 import { useWorkspace } from '../lib/workspace'
 import { Select } from './Select'
 
-const sortNames: Record<SortKey, string> = {
-  release: '可释放',
-  size: '总大小',
-  modified: '修改时间',
-  category: '分类/标签',
-  stack: '技术栈',
-  risk: 'Git/风险',
-  stars: '评分',
-  name: '名称',
-}
 const dropdowns = {
-  origin: { label: '仓库归属', Icon: GitFork },
-  ide: { label: '关联 IDE', Icon: AppWindow },
-  stack: { label: '技术栈', Icon: Layers },
-  risk: { label: 'Git 与风险', Icon: GitBranch },
-  age: { label: '最后修改', Icon: Clock3 },
-  tag: { label: '自定义标签', Icon: Tag },
-}
+  origin: { labelKey: 'projects:toolbar.dropdowns.origin', allKey: 'projects:toolbar.allOrigin', Icon: GitFork },
+  ide: { labelKey: 'projects:toolbar.dropdowns.ide', allKey: 'projects:toolbar.allIde', Icon: AppWindow },
+  stack: { labelKey: 'projects:toolbar.dropdowns.stack', allKey: 'projects:toolbar.allStack', Icon: Layers },
+  risk: { labelKey: 'projects:toolbar.dropdowns.risk', allKey: 'projects:toolbar.allRisk', Icon: GitBranch },
+  age: { labelKey: 'projects:toolbar.dropdowns.age', allKey: 'projects:toolbar.allAge', Icon: Clock3 },
+  tag: { labelKey: 'projects:toolbar.dropdowns.tag', allKey: 'projects:toolbar.allTag', Icon: Tag },
+} as const
 const ratings = [1, 2, 3, 4, 5]
 export const emptyFilters = {
   origin: '',
@@ -85,13 +77,14 @@ export function ZoomControl({
   zoom: number
   setZoom: (n: number) => void
 }) {
+  const { t } = useTranslation()
   const { min, max, step } = cardZoom
   const progress = ((zoom - min) / (max - min)) * 100
   return (
-    <div className="zoom-control row" aria-label="卡片缩放">
+    <div className="zoom-control row" aria-label={t('projects:toolbar.zoomAria')}>
       <button
-        title="缩小卡片"
-        aria-label="缩小卡片"
+        title={t('projects:toolbar.zoomOut')}
+        aria-label={t('projects:toolbar.zoomOut')}
         disabled={zoom <= min}
         onClick={() => setZoom(Math.max(min, zoom - step))}
       >
@@ -104,13 +97,13 @@ export function ZoomControl({
         value={zoom}
         style={{ '--progress': progress + '%' } as CSSProperties}
         onChange={(e) => setZoom(Number(e.target.value))}
-        aria-label="卡片缩放"
+        aria-label={t('projects:toolbar.zoomAria')}
         aria-valuetext={zoom + ' px'}
-        title={'卡片最小宽度 ' + zoom + ' px'}
+        title={t('projects:toolbar.zoomMinWidth', { zoom })}
       />
       <button
-        title="放大卡片"
-        aria-label="放大卡片"
+        title={t('projects:toolbar.zoomIn')}
+        aria-label={t('projects:toolbar.zoomIn')}
         disabled={zoom >= max}
         onClick={() => setZoom(Math.min(max, zoom + step))}
       >
@@ -138,24 +131,31 @@ export function LibraryToolbar({
   flipSortDir,
   analyze,
 }: Omit<Props, 'zoom' | 'setZoom'>) {
+  const { t } = useTranslation()
   const { left, right, setLeft, setRight, tagCounts, projects, busy } = useWorkspace()
   const ideNames = [...new Set(projects.flatMap((p) => (p.ideLinks ?? []).map((l) => l.ide)))].sort()
-  const options = {
+  const sortNames = Object.fromEntries(
+    sortKeys.map((key) => [key, t(`projects:library.sorting.${key}`)]),
+  ) as Record<SortKey, string>
+  const allLabels = Object.fromEntries(
+    entries(dropdowns).map(([key, meta]) => [key, t(meta.allKey)]),
+  ) as Record<keyof typeof dropdowns, string>
+  const options: Record<keyof typeof dropdowns | 'rating' | 'artifacts', [string, string][]> = {
     origin: entries(origins),
-    ide: [['__any__', '任意已关联 IDE'], ...ideNames.map((name) => [name, name])],
-    stack: [...new Set(projects.flatMap((p) => p.stacks))].sort().map((v) => [v, v]),
-    risk: entries(risks).map(([key, [name]]) => [key, name]),
+    ide: [['__any__', t('projects:toolbar.anyIde')], ...ideNames.map((name): [string, string] => [name, name])],
+    stack: [...new Set(projects.flatMap((p) => p.stacks))].sort().map((v): [string, string] => [v, v]),
+    risk: entries(risks).map(([key, [name]]): [string, string] => [key, name]),
     age: [
-      ['within_1m', '近 1 个月内'],
-      ['gt_1m', '超过 1 个月'],
-      ['gt_6m', '超过半年'],
-      ['gt_1y', '超过 1 年'],
-      ['gt_2y', '超过 2 年'],
-      ['gt_3y', '3 年及以上'],
+      ['within_1m', t('projects:toolbar.ageWithin1m')],
+      ['gt_1m', t('projects:toolbar.ageGt1m')],
+      ['gt_6m', t('projects:toolbar.ageGt6m')],
+      ['gt_1y', t('projects:toolbar.ageGt1y')],
+      ['gt_2y', t('projects:toolbar.ageGt2y')],
+      ['gt_3y', t('projects:toolbar.ageGt3y')],
     ],
-    rating: ratings.map((n) => [String(n), '≥ ' + n + ' 星']),
-    tag: tagCounts.map((t) => [t.tag, '#' + t.tag]),
-    artifacts: [['on', '仅有可清理产物']],
+    rating: ratings.map((n) => [String(n), t('projects:toolbar.ratingAtLeast', { n })]),
+    tag: tagCounts.map((entry) => [entry.tag, '#' + entry.tag]),
+    artifacts: [['on', t('projects:toolbar.onlyCleanable')]],
   }
   const active = entries(filters).filter(([, v]) => v)
   function change(k: keyof Filters, v: string) {
@@ -164,7 +164,12 @@ export function LibraryToolbar({
   return (
     <>
       <header className="library-tools row">
-        <button className="icon" aria-label="切换左栏" title="切换左栏" onClick={() => setLeft(!left)}>
+        <button
+          className="icon"
+          aria-label={t('projects:toolbar.toggleLeft')}
+          title={t('projects:toolbar.toggleLeft')}
+          onClick={() => setLeft(!left)}
+        >
           <PanelLeft />
         </button>
         <div className="tool-title row" data-tauri-drag-region>
@@ -180,12 +185,12 @@ export function LibraryToolbar({
             ref={searchRef}
             value={query}
             onChange={(e) => search(e.target.value)}
-            placeholder="搜索项目"
-            aria-label="搜索项目"
+            placeholder={t('projects:toolbar.searchPlaceholder')}
+            aria-label={t('projects:toolbar.searchAria')}
           />
           {query ? (
             <button
-              aria-label="清空搜索"
+              aria-label={t('projects:toolbar.clearSearch')}
               onClick={() => {
                 search('')
                 searchRef.current?.focus()
@@ -198,18 +203,28 @@ export function LibraryToolbar({
           )}
         </div>
         <span className="tool-divider" aria-hidden="true" />
-        <div className="segments view-switch" role="group" aria-label="切换视图">
-          <button title="卡片网格" aria-label="卡片网格" aria-pressed={!list} onClick={() => setList(false)}>
+        <div className="segments view-switch" role="group" aria-label={t('projects:toolbar.viewSwitch')}>
+          <button
+            title={t('projects:toolbar.grid')}
+            aria-label={t('projects:toolbar.grid')}
+            aria-pressed={!list}
+            onClick={() => setList(false)}
+          >
             <LayoutGrid />
           </button>
-          <button title="紧凑列表" aria-label="紧凑列表" aria-pressed={list} onClick={() => setList(true)}>
+          <button
+            title={t('projects:toolbar.list')}
+            aria-label={t('projects:toolbar.list')}
+            aria-pressed={list}
+            onClick={() => setList(true)}
+          >
             <List />
           </button>
         </div>
         <button
           className="icon"
-          title="筛选"
-          aria-label="筛选"
+          title={t('projects:toolbar.filter')}
+          aria-label={t('projects:toolbar.filter')}
           aria-expanded={expanded}
           onClick={() => expand(!expanded)}
         >
@@ -222,16 +237,26 @@ export function LibraryToolbar({
             className="sort-action"
             value={sort}
             displayLabel={sortNames[sort]}
-            ariaLabel="排序字段"
-            title={'排序 · ' + sorting[sort] + (sortDir === 'asc' ? '（升序）' : '（降序）')}
+            ariaLabel={t('projects:toolbar.sortField')}
+            title={t(sortDir === 'asc' ? 'projects:toolbar.sortTitleAsc' : 'projects:toolbar.sortTitleDesc', {
+              field: sorting()[sort],
+            })}
             align="end"
-            options={entries(sorting).map(([k, v]) => ({ value: k, label: v }))}
+            options={entries(sorting()).map(([k, v]) => ({ value: k, label: v }))}
             onChange={(v) => sortBy(v as SortKey)}
           />
           <button
             className="icon sort-dir"
-            aria-label={sortDir === 'asc' ? '当前升序，点击切换降序' : '当前降序，点击切换升序'}
-            title={sortDir === 'asc' ? '当前升序（点击切换降序）' : '当前降序（点击切换升序）'}
+            aria-label={t(
+              sortDir === 'asc'
+                ? 'projects:toolbar.ascending'
+                : 'projects:toolbar.descending',
+            )}
+            title={t(
+              sortDir === 'asc'
+                ? 'projects:toolbar.ascendingShort'
+                : 'projects:toolbar.descendingShort',
+            )}
             onClick={flipSortDir}
           >
             {sortDir === 'asc' ? <ArrowUpNarrowWide /> : <ArrowDownWideNarrow />}
@@ -241,15 +266,15 @@ export function LibraryToolbar({
         <button
           className="icon"
           disabled={!count || !!busy}
-          title={busy || 'AI 分析选中项目或全部筛选结果'}
+          title={busy ? translate(`common:busy.${busy}`) : t('projects:toolbar.aiAnalyze')}
           onClick={analyze}
         >
           {busy ? <LoaderCircle className="spin" /> : <Sparkles />}
         </button>
         <button
           className="icon"
-          title="切换检查器 ⌘I"
-          aria-label="切换右栏"
+          title={t('projects:toolbar.toggleInspector')}
+          aria-label={t('projects:toolbar.toggleRight')}
           aria-pressed={right}
           onClick={() => setRight(!right)}
         >
@@ -259,7 +284,8 @@ export function LibraryToolbar({
       {expanded && (
         <div className="filter-strip">
           <div className="filter-options row wrap">
-            {entries(dropdowns).map(([key, { label, Icon }]) => {
+            {entries(dropdowns).map(([key, { labelKey, Icon }]) => {
+              const label = t(labelKey)
               const current = filters[key]
               const currentLabel = current
                 ? options[key].find(([v]) => v === current)?.[1] || current
@@ -271,12 +297,12 @@ export function LibraryToolbar({
                   prefix={<Icon />}
                   active={!!current}
                   ariaLabel={label}
-                  title={current ? `${label}：${currentLabel}` : label}
+                  title={current ? t('projects:toolbar.filterTitle', { label, value: currentLabel }) : label}
                   value={current}
                   displayLabel={currentLabel}
                   options={[
-                    { value: '', label: '全部' + label },
-                    ...options[key].map(([v, title]) => ({ value: v, label: title })),
+                    { value: '', label: allLabels[key] },
+                    ...options[key].map(([v, optionTitle]) => ({ value: v, label: optionTitle })),
                   ]}
                   onChange={(v) => change(key, v)}
                 />
@@ -284,7 +310,7 @@ export function LibraryToolbar({
             })}
             <div
               role="group"
-              aria-label="星级评分"
+              aria-label={t('projects:toolbar.ratingGroup')}
               className="filter-pill rating-filter"
               data-active={!!filters.rating}
             >
@@ -293,8 +319,8 @@ export function LibraryToolbar({
                 return (
                   <button
                     key={n}
-                    title={selected ? '取消星级筛选' : '至少 ' + n + ' 星'}
-                    aria-label={'至少 ' + n + ' 星'}
+                    title={selected ? t('projects:toolbar.clearRatingFilter') : t('projects:toolbar.ratingAtLeast', { n })}
+                    aria-label={t('projects:toolbar.ratingAria', { n })}
                     aria-pressed={selected}
                     onClick={() => change('rating', selected ? '' : String(n))}
                   >
@@ -309,7 +335,7 @@ export function LibraryToolbar({
               onClick={() => change('artifacts', filters.artifacts ? '' : 'on')}
             >
               <BrushCleaning />
-              仅有可清理产物
+              {t('projects:toolbar.onlyCleanable')}
             </button>
           </div>
           {!!active.length && (
@@ -319,7 +345,7 @@ export function LibraryToolbar({
                 return (
                   <button
                     key={key}
-                    aria-label={'移除筛选 ' + label}
+                    aria-label={t('projects:toolbar.removeFilter', { label })}
                     onClick={() => change(key, '')}
                   >
                     <span className="ellipsis">{label}</span>
@@ -328,7 +354,7 @@ export function LibraryToolbar({
                 )
               })}
               <button className="link" onClick={() => setFilters(emptyFilters)}>
-                <RotateCcw />重置筛选
+                <RotateCcw />{t('projects:toolbar.resetFilters')}
               </button>
             </div>
           )}

@@ -1,4 +1,5 @@
 import { useState, useEffect, type KeyboardEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Archive,
   FolderOpen,
@@ -19,31 +20,13 @@ import {
   X,
 } from 'lucide-react'
 import { api } from '../lib/api'
+import { applyLocale, type AppLocale } from '../i18n'
 import { byGroup, entries, groups, providers } from '../lib/format'
 import { useWorkspace } from '../lib/workspace'
 import type { AiConfig, AppConfig, Provider, ScanRoot } from '../types'
 import { Select } from './Select'
 
 type SettingsTab = 'ai' | 'github' | 'scan' | 'archive'
-
-const TAB_META: Record<SettingsTab, { label: string; desc: string }> = {
-  ai: {
-    label: 'AI 分析',
-    desc: '配置本地或云端模型服务，或通过脱敏 JSON 离线分析。',
-  },
-  github: {
-    label: 'GitHub 与归属',
-    desc: '区分我的项目、我的 Fork 与他人仓库，按需核验上游关系。',
-  },
-  scan: {
-    label: '扫描范围',
-    desc: '管理只读盘点的根目录、遍历深度与已忽略项目。',
-  },
-  archive: {
-    label: '归档与清理',
-    desc: '设置代码归档目录结构与可安全清理的构建产物规则。',
-  },
-}
 
 const TAB_ORDER: SettingsTab[] = ['ai', 'github', 'scan', 'archive']
 
@@ -73,6 +56,24 @@ const defaults: Record<Provider, AiConfig> = {
     model: 'gemini-2.5-flash',
     models: ['gemini-2.5-flash', 'gemini-2.5-pro'],
   },
+  openai: {
+    provider: 'openai',
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'gpt-4o-mini',
+    models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'o4-mini'],
+  },
+  anthropic: {
+    provider: 'anthropic',
+    baseUrl: 'https://api.anthropic.com/v1',
+    model: 'claude-sonnet-4-20250514',
+    models: ['claude-sonnet-4-20250514', 'claude-opus-4-20250514', 'claude-3-5-haiku-20241022'],
+  },
+  openrouter: {
+    provider: 'openrouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: 'openai/gpt-4o-mini',
+    models: ['openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet', 'google/gemini-2.0-flash-001'],
+  },
 }
 
 const builtin = [
@@ -96,26 +97,14 @@ const builtin = [
   'tmp',
 ]
 
-const example = [
-  {
-    projectId: '使用导出的项目 ID',
-    summary: '图表交互演示',
-    features: ['按日期筛选销售数据', '切换折线图和柱状图'],
-    category: 'lab',
-    recommendedAction: 'keep',
-    reason: '用于验证交互',
-    confidence: 0.92,
-  },
-]
-
-const names = {
-  deepseek: '默认 · 云端',
-  ollama: '本机运行',
-  openai_compatible: '自定义服务',
-  gemini: 'Google',
-}
+const languageOptions = [
+  { value: 'system', labelKey: 'settings:language.system' },
+  { value: 'en', labelKey: 'settings:language.en' },
+  { value: 'zh-CN', labelKey: 'settings:language.zhCN' },
+] as const satisfies readonly { value: AppLocale; labelKey: string }[]
 
 export function SettingsView() {
+  const { t } = useTranslation()
   const {
     target,
     config: current,
@@ -130,6 +119,7 @@ export function SettingsView() {
     exportBriefs,
     update,
     refresh,
+    changeLocale,
   } = useWorkspace()
   const config = current!
   const [tab, setTab] = useState<SettingsTab>(() => tabFromTarget(target.id))
@@ -172,26 +162,46 @@ export function SettingsView() {
     setModels([])
     patch({ ai: p === config.ai.provider ? config.ai : defaults[p] })
   }
+  function applyLmStudio() {
+    setKey('')
+    setModels([])
+    patch({
+      ai: {
+        provider: 'openai_compatible',
+        baseUrl: 'http://localhost:1234/v1',
+        model: provider === 'openai_compatible' ? ai.model : '',
+        models: [],
+      },
+    })
+  }
   function rebase(saved: typeof config) {
     setConfig(saved)
     setDraft(saved)
+    applyLocale((saved.locale ?? 'system') as AppLocale)
   }
   async function save() {
-    const { provider, baseUrl, model, models } = draft.ai
+    const { provider: providerNext, baseUrl, model: modelNext, models } = draft.ai
     const ownersChanged =
       JSON.stringify(draft.myGitOwners) !== JSON.stringify(config.myGitOwners)
     const saved = await api.saveConfig({
       ...draft,
-      ai: { provider, baseUrl: baseUrl.trim(), model: model.trim(), models },
+      ai: { provider: providerNext, baseUrl: baseUrl.trim(), model: modelNext.trim(), models },
     })
     rebase(saved)
     if (ownersChanged) await refresh()
+  }
+  function handleLocaleChange(next: AppLocale) {
+    setDraft((d) => ({ ...d, locale: next }))
+    void changeLocale(next).catch((e) => {
+      setDraft((d) => ({ ...d, locale: (config.locale ?? 'system') as AppLocale }))
+      notify({ text: String(e), bad: true })
+    })
   }
   function addOwner() {
     const val = ownerInput.trim().toLowerCase()
     if (!val) return
     if (/\s/.test(val) || val.length > 100) {
-      notify({ bad: true, text: 'Git 账号名不能包含空白或超过 100 个字符' })
+      notify({ bad: true, text: t('settings:github.invalidOwner') })
       return
     }
     if (draft.myGitOwners.includes(val)) {
@@ -199,17 +209,17 @@ export function SettingsView() {
       return
     }
     if (draft.myGitOwners.length >= 50) {
-      notify({ bad: true, text: '最多配置 50 个 Git 账号名' })
+      notify({ bad: true, text: t('settings:github.tooManyOwners') })
       return
     }
     patch({ myGitOwners: [...draft.myGitOwners, val] })
     setOwnerInput('')
   }
   function detectOwners() {
-    void run('探测本机 Git 账号', async () => {
+    void run('detectOwners', async () => {
       const detected = await api.detectGitOwners()
       if (!detected.length) {
-        notify({ text: '未探测到本机 GitHub 账号，请手动添加或运行 gh auth login' })
+        notify({ text: t('settings:github.noDetected') })
         return
       }
       const merged = [...draft.myGitOwners]
@@ -224,24 +234,24 @@ export function SettingsView() {
       if (added > 0) patch({ myGitOwners: merged })
       notify({
         text: added
-          ? '已探测并添加 ' + added + ' 个账号：' + detected.join('、') + '（请点击保存配置生效）'
-          : '已包含全部探测到的账号：' + detected.join('、'),
+          ? t('settings:github.detectedAdded', { count: added, names: detected.join(', ') })
+          : t('settings:github.detectedAll', { names: detected.join(', ') }),
       })
     })
   }
   function verifyForks() {
-    void run('核验 GitHub Fork', async () => {
+    void run('verifyForks', async () => {
       setVerifyNote('')
       const rows = await api.verifyGithubForks()
       if (!rows.length) {
-        const msg = '当前缓存中没有可核验的 GitHub 仓库'
+        const msg = t('settings:github.noRepos')
         setVerifyNote(msg)
         notify({ text: msg })
         return
       }
       update(rows)
       const forks = rows.filter((r) => r.git.githubFork === true).length
-      const msg = '已完成核验：共 ' + rows.length + ' 个 GitHub 项目，发现 ' + forks + ' 个 Fork'
+      const msg = t('settings:github.verified', { total: rows.length, forks })
       setVerifyNote(msg)
       notify({ text: msg })
     })
@@ -255,17 +265,17 @@ export function SettingsView() {
     rebase(fresh)
     notify({
       text: clear
-        ? '已清除密钥'
+        ? t('settings:ai.keyCleared')
         : fresh.ai.hasApiKey
-          ? '已保存密钥到本机私有文件'
-          : '暂时无法确认密钥是否已保存',
+          ? t('settings:ai.keySaved')
+          : t('settings:ai.keyUnsure'),
     })
   }
   function editRoot(r: ScanRoot, part: Partial<ScanRoot>) {
     patch({ scanRoots: draft.scanRoots.map((x) => (x === r ? { ...x, ...part } : x)) })
   }
   function directory(isTarget: boolean) {
-    void run('选择目录', async () => {
+    void run('chooseDirectory', async () => {
       const path = await api.directory()
       if (!path) return
       if (isTarget) {
@@ -273,7 +283,7 @@ export function SettingsView() {
         return
       }
       if (draft.scanRoots.some((r) => r.path === path)) {
-        notify({ text: '该扫描目录已存在' })
+        notify({ text: t('settings:scan.duplicateRoot') })
         return
       }
       patch({
@@ -292,18 +302,18 @@ export function SettingsView() {
       ['.', '..', '.git'].includes(name.toLowerCase()) ||
       draft.artifactRules.some((a) => a.name === name)
     ) {
-      notify({ bad: true, text: '请填写不重复的单个目录名' })
+      notify({ bad: true, text: t('settings:archive.invalidRule') })
       return
     }
     patch({ artifactRules: [...draft.artifactRules, { name, enabled: true }] })
     setRule('')
   }
   function loadModels() {
-    void run('探测 Ollama', async () => {
+    void run('detectOllama', async () => {
       const choices = await api.ollama()
       setModels(choices)
       if (!choices.length) {
-        notify({ text: '未找到本机模型，请在 Ollama 中安装模型' })
+        notify({ text: t('settings:ai.noLocalModels') })
         return
       }
       model({ models: choices, model: choices.includes(ai.model) ? ai.model : choices[0] })
@@ -327,23 +337,50 @@ export function SettingsView() {
   }
 
   const models = provider === 'ollama' && modelList.length ? modelList : ai.models
-  const meta = TAB_META[tab]
+  const tabLabel = t(`settings:tabs.${tab}.label`)
+  const tabDesc = t(`settings:tabs.${tab}.desc`)
+  const example = {
+    projectId: t('settings:example.projectId'),
+    summary: t('settings:example.summary'),
+    features: [t('settings:example.feature1'), t('settings:example.feature2')],
+    category: 'lab',
+    recommendedAction: 'keep',
+    reason: t('settings:example.reason'),
+    confidence: 0.92,
+  }
+  const currentLanguageLabel = t(
+    languageOptions.find((o) => o.value === (draft.locale ?? 'system'))?.labelKey ??
+      'settings:language.system',
+  )
 
   return (
     <div className="settings-hub">
       <header className="settings-header row spread">
         <div className="settings-title-group">
           <div className="row settings-title-row">
-            <h2>{meta.label}</h2>
+            <h2>{tabLabel}</h2>
             {changed ? (
-              <span className="settings-dirty-badge">有未保存的修改</span>
+              <span className="settings-dirty-badge">{t('settings:unsaved')}</span>
             ) : (
-              key && <span className="settings-dirty-badge">密钥尚未提交</span>
+              key && <span className="settings-dirty-badge">{t('settings:keyPending')}</span>
             )}
           </div>
-          <small className="ellipsis">{meta.desc}</small>
+          <small className="ellipsis">{tabDesc}</small>
         </div>
         <div className="row settings-actions">
+          <div className="settings-language row">
+            <span>{t('settings:language.label')}</span>
+            <Select
+              ariaLabel={t('settings:language.label')}
+              value={draft.locale ?? 'system'}
+              displayLabel={currentLanguageLabel}
+              options={languageOptions.map((option) => ({
+                value: option.value,
+                label: t(option.labelKey),
+              }))}
+              onChange={(value) => handleLocaleChange(value as AppLocale)}
+            />
+          </div>
           <button
             disabled={!dirty || !!busy}
             onClick={() => {
@@ -351,34 +388,35 @@ export function SettingsView() {
               setKey('')
               setModels([])
               setConnection('')
+              applyLocale((config.locale ?? 'system') as AppLocale)
             }}
           >
-            撤销修改
+            {t('settings:discard')}
           </button>
           <button
             className="primary"
             disabled={!changed || !!busy}
             onClick={() =>
-              run('保存设置', async () => {
+              run('saveSettings', async () => {
                 await save()
                 notify({
                   text: key
-                    ? '配置已保存，请单独保存密钥'
+                    ? t('settings:savedKeyPending')
                     : JSON.stringify(draft.myGitOwners) !== JSON.stringify(config.myGitOwners)
-                      ? '设置已保存，所有项目归属已立即刷新'
-                      : '设置已保存，扫描范围和规则在下次扫描时生效',
+                      ? t('settings:savedOwners')
+                      : t('settings:savedNextScan'),
                 })
               })
             }
           >
             <Save />
-            保存配置
+            {t('settings:saveConfig')}
           </button>
         </div>
       </header>
 
       <div className="settings-body">
-        <nav className="settings-nav" aria-label="设置分组">
+        <nav className="settings-nav" aria-label={t('settings:navAria')}>
           <button
             type="button"
             data-settings-tab="ai"
@@ -387,10 +425,10 @@ export function SettingsView() {
             onKeyDown={(e) => onNavKeyDown(e, 'ai')}
           >
             <Sparkles />
-            <span className="grow ellipsis">AI 分析</span>
+            <span className="grow ellipsis">{t('settings:tabs.ai.label')}</span>
             <span className={'settings-nav-status ' + (aiReady ? 'ready' : 'idle')}>
               <i />
-              {aiReady ? '已就绪' : '未配置'}
+              {aiReady ? t('settings:ready') : t('settings:unconfigured')}
             </span>
           </button>
 
@@ -402,7 +440,7 @@ export function SettingsView() {
             onKeyDown={(e) => onNavKeyDown(e, 'github')}
           >
             <GitFork />
-            <span className="grow ellipsis">GitHub 与归属</span>
+            <span className="grow ellipsis">{t('settings:tabs.github.label')}</span>
             <b className="settings-nav-count">{draft.myGitOwners.length}</b>
           </button>
 
@@ -414,7 +452,7 @@ export function SettingsView() {
             onKeyDown={(e) => onNavKeyDown(e, 'scan')}
           >
             <FolderSearch />
-            <span className="grow ellipsis">扫描范围</span>
+            <span className="grow ellipsis">{t('settings:tabs.scan.label')}</span>
             <b className="settings-nav-count">
               {enabledRoots}/{draft.scanRoots.length}
             </b>
@@ -428,7 +466,7 @@ export function SettingsView() {
             onKeyDown={(e) => onNavKeyDown(e, 'archive')}
           >
             <Archive />
-            <span className="grow ellipsis">归档与清理</span>
+            <span className="grow ellipsis">{t('settings:tabs.archive.label')}</span>
             <b className="settings-nav-count">{enabledRules}</b>
           </button>
         </nav>
@@ -441,15 +479,17 @@ export function SettingsView() {
                   <div className="row spread">
                     <h3>
                       <Sparkles />
-                      AI 模型服务
+                      {t('settings:ai.title')}
                     </h3>
                     <span className={'settings-pill ' + (aiReady ? 'green' : 'muted')}>
-                      {aiReady ? (provider === 'ollama' ? '本机模式' : '密钥已就绪') : '待配置密钥'}
+                      {aiReady
+                        ? provider === 'ollama'
+                          ? t('settings:ai.localMode')
+                          : t('settings:ai.keyReady')
+                        : t('settings:ai.keyMissing')}
                     </span>
                   </div>
-                  <p className="muted">
-                    本地项目分析会将文档、源码路径及最多 3 个入口源码片段等发送给所选模型。系统会过滤疑似凭据行，敏感项目建议使用本机模型。
-                  </p>
+                  <p className="muted">{t('settings:ai.desc')}</p>
                   <div className="providers">
                     {entries(providers).map(([p, label]) => (
                       <button
@@ -459,13 +499,24 @@ export function SettingsView() {
                         onClick={() => chooseProvider(p)}
                       >
                         <strong>{label}</strong>
-                        <small>{names[p]}</small>
+                        <small>{t(`settings:ai.names.${p}`)}</small>
                       </button>
                     ))}
                   </div>
+                  <div className="row wrap settings-preset-row">
+                    <small className="muted">{t('settings:ai.lmStudioTitle')}</small>
+                    <button
+                      type="button"
+                      className="settings-preset"
+                      onClick={applyLmStudio}
+                      title={t('settings:ai.lmStudioTitle')}
+                    >
+                      {t('settings:ai.lmStudio')}
+                    </button>
+                  </div>
                   {provider === 'openai_compatible' ? (
                     <label className="settings-field">
-                      <span>Base URL</span>
+                      <span>{t('settings:ai.baseUrl')}</span>
                       <input
                         className="grow"
                         type="url"
@@ -479,24 +530,24 @@ export function SettingsView() {
                     </label>
                   ) : (
                     <div className="settings-endpoint row spread">
-                      <small>服务地址</small>
+                      <small>{t('settings:ai.serviceAddress')}</small>
                       <code>{defaults[provider].baseUrl}</code>
                     </div>
                   )}
                   <div className="row wrap settings-model-row">
                     <label className="settings-field grow">
-                      <span>模型</span>
+                      <span>{t('settings:ai.model')}</span>
                       <input
                         className="grow"
-                        placeholder="模型名称"
+                        placeholder={t('settings:ai.modelPlaceholder')}
                         value={ai.model}
                         onChange={(e) => model({ model: e.target.value })}
                       />
                     </label>
                     {!!models.length && (
                       <Select
-                        ariaLabel="快速切换模型"
-                        placeholder="自定义模型"
+                        ariaLabel={t('settings:ai.quickSwitchModel')}
+                        placeholder={t('settings:ai.customModel')}
                         value={models.includes(ai.model) ? ai.model : ''}
                         onChange={(v) => model({ model: v })}
                         options={models.map((m) => ({
@@ -504,9 +555,9 @@ export function SettingsView() {
                           label: m,
                           hint:
                             m === 'deepseek-chat'
-                              ? '推荐，性价比高'
+                              ? t('settings:ai.deepseekChatHint')
                               : m === 'deepseek-reasoner'
-                                ? '深度推理'
+                                ? t('settings:ai.deepseekReasonerHint')
                                 : undefined,
                         }))}
                       />
@@ -514,7 +565,7 @@ export function SettingsView() {
                     {provider === 'ollama' && (
                       <button type="button" onClick={loadModels}>
                         <RefreshCw />
-                        刷新本机模型
+                        {t('settings:ai.refreshLocalModels')}
                       </button>
                     )}
                   </div>
@@ -523,10 +574,10 @@ export function SettingsView() {
                       <div className="row spread">
                         <h4 className="row">
                           <KeyRound />
-                          API Key
+                          {t('settings:ai.apiKey')}
                         </h4>
                         <small className={hasKey ? 'green' : 'muted'}>
-                          {hasKey ? '已保存在本机私有文件（0600）' : '尚未配置密钥'}
+                          {hasKey ? t('settings:ai.savedLocally') : t('settings:ai.keyNotConfigured')}
                         </small>
                       </div>
                       <div className="row wrap">
@@ -536,14 +587,14 @@ export function SettingsView() {
                           autoComplete="new-password"
                           value={key}
                           onChange={(e) => setKey(e.target.value)}
-                          placeholder="输入新密钥，不会显示已有密钥"
+                          placeholder={t('settings:ai.keyPlaceholder')}
                         />
                         <button
                           type="button"
                           disabled={changed || !key.trim()}
-                          onClick={() => run('保存密钥', () => credential(false))}
+                          onClick={() => run('saveKey', () => credential(false))}
                         >
-                          {hasKey ? '更新密钥' : '保存密钥'}
+                          {hasKey ? t('settings:ai.updateKey') : t('settings:ai.saveKey')}
                         </button>
                         <button
                           type="button"
@@ -551,23 +602,19 @@ export function SettingsView() {
                           disabled={changed || !hasKey}
                           onClick={() =>
                             ask({
-                              title: '清除密钥？',
-                              detail:
-                                '将从本机私有文件中移除 ' +
-                                providers[provider] +
-                                ' 当前服务的密钥。',
-                              label: '清除密钥',
-                              accept: () => void run('清除密钥', () => credential(true)),
+                              title: t('settings:ai.clearKeyTitle'),
+                              detail: t('settings:ai.clearKeyDetail', {
+                                provider: providers[provider],
+                              }),
+                              label: t('settings:ai.clearKeyConfirm'),
+                              accept: () => void run('clearKey', () => credential(true)),
                             })
                           }
                         >
-                          清除密钥
+                          {t('settings:ai.clearKey')}
                         </button>
                       </div>
-                      <small>
-                        先保存配置，再单独保存或清除密钥。密钥保存在独立文件 secrets.json（权限
-                        0600），不会写入 config.json，也无需输入系统密码。
-                      </small>
+                      <small>{t('settings:ai.keyNote')}</small>
                     </div>
                   )}
                   <div className="row wrap settings-test-row">
@@ -575,15 +622,19 @@ export function SettingsView() {
                       type="button"
                       disabled={changed || !!key}
                       onClick={() =>
-                        run('测试连接', async () => {
+                        run('testConnection', async () => {
                           setConnection('')
-                          setConnection((await api.test()) ? '连接成功' : '模型未返回内容')
+                          setConnection(
+                            (await api.test())
+                              ? t('settings:ai.connected')
+                              : t('settings:ai.noContent'),
+                          )
                         })
                       }
                     >
-                      测试连接
+                      {t('settings:ai.testConnection')}
                     </button>
-                    <small>将向当前模型发送一条虚拟测试请求。</small>
+                    <small>{t('settings:ai.testNote')}</small>
                     {connection && <strong className="green">{connection}</strong>}
                   </div>
                 </section>
@@ -591,12 +642,9 @@ export function SettingsView() {
                 <section className="panel">
                   <h3>
                     <ShieldCheck />
-                    零配置 JSON 导入导出
+                    {t('settings:ai.offlineTitle')}
                   </h3>
-                  <p className="muted">
-                    无需配置密钥。导出脱敏摘要交给任意 AI 工具分析后，再导入结果；请在分享前检查
-                    文档与源码节选、相对路径、清单描述和提交标题。
-                  </p>
+                  <p className="muted">{t('settings:ai.offlineDesc')}</p>
                   <div className="row wrap">
                     <button
                       type="button"
@@ -604,35 +652,35 @@ export function SettingsView() {
                       onClick={() => exportBriefs()}
                     >
                       <Download />
-                      导出脱敏摘要 JSON
+                      {t('settings:ai.exportBriefs')}
                     </button>
                     <button
                       type="button"
                       disabled={!projects.length}
                       onClick={() =>
-                        run('选择分析文件', async () => {
+                        run('selectAnalysisFile', async () => {
                           const file = await api.openJson()
                           if (file)
                             ask({
-                              title: '导入分析结果？',
-                              detail: '将覆盖文件中匹配项目的评估和手动分类。\n' + file,
-                              label: '确认导入',
+                              title: t('settings:ai.importTitle'),
+                              detail: t('settings:ai.importDetail', { file }),
+                              label: t('settings:ai.importConfirm'),
                               accept: () =>
-                                void run('导入分析', async () => {
+                                void run('importAnalysis', async () => {
                                   const rows = await api.importResults(file)
                                   update(rows)
-                                  notify({ text: '已导入 ' + rows.length + ' 条分析结果' })
+                                  notify({ text: t('settings:ai.imported', { count: rows.length }) })
                                 }),
                             })
                         })
                       }
                     >
                       <Upload />
-                      导入 AI 分析结果 JSON
+                      {t('settings:ai.importResults')}
                     </button>
                   </div>
                   <details className="settings-example">
-                    <summary>查看分析结果 JSON 示例</summary>
+                    <summary>{t('settings:ai.exampleSummary')}</summary>
                     <pre className="code-box">{JSON.stringify(example, null, 2)}</pre>
                   </details>
                 </section>
@@ -645,23 +693,20 @@ export function SettingsView() {
                   <div className="row spread wrap">
                     <h3>
                       <GitFork />
-                      我的 Git 账号与组织
+                      {t('settings:github.ownersTitle')}
                     </h3>
                     <button type="button" onClick={detectOwners}>
                       <ScanSearch />
-                      自动探测本机账号
+                      {t('settings:github.autoDetect')}
                     </button>
                   </div>
-                  <p className="muted">
-                    配置你自己的 Git 账号或组织名（忽略大小写），用于离线区分「我的项目」、「我的
-                    Fork」与「他人仓库」。保存后立即生效，无需重新扫描磁盘。
-                  </p>
+                  <p className="muted">{t('settings:github.ownersDesc')}</p>
                   <div className="tag-editor owner-editor row wrap">
                     {draft.myGitOwners.map((owner) => (
                       <button
                         key={owner}
                         type="button"
-                        aria-label={'移除账号 ' + owner}
+                        aria-label={t('settings:github.removeOwner', { owner })}
                         onClick={() =>
                           patch({ myGitOwners: draft.myGitOwners.filter((x) => x !== owner) })
                         }
@@ -671,8 +716,8 @@ export function SettingsView() {
                       </button>
                     ))}
                     <input
-                      placeholder="输入 GitHub / GitLab 用户名或组织名，按 Enter 添加"
-                      aria-label="添加 Git 账号名"
+                      placeholder={t('settings:github.ownerPlaceholder')}
+                      aria-label={t('settings:github.ownerAria')}
                       value={ownerInput}
                       onChange={(e) => setOwnerInput(e.target.value)}
                       onKeyDown={(e) => {
@@ -685,14 +730,12 @@ export function SettingsView() {
                     {ownerInput.trim() && (
                       <button type="button" onClick={addOwner}>
                         <Plus />
-                        添加
+                        {t('settings:github.add')}
                       </button>
                     )}
                   </div>
                   {!draft.myGitOwners.length && (
-                    <div className="settings-callout amber">
-                      尚未配置账号名，当前仅按提交作者做基础推断；建议点击「自动探测本机账号」或手动添加。
-                    </div>
+                    <div className="settings-callout amber">{t('settings:github.ownersEmpty')}</div>
                   )}
                 </section>
 
@@ -700,7 +743,7 @@ export function SettingsView() {
                   <div className="row spread wrap">
                     <h3>
                       <ShieldCheck />
-                      GitHub Fork 精准核验
+                      {t('settings:github.verifyTitle')}
                     </h3>
                     <button
                       type="button"
@@ -708,15 +751,12 @@ export function SettingsView() {
                       onClick={verifyForks}
                     >
                       <GitFork />
-                      一键核验 GitHub Fork
+                      {t('settings:github.verify')}
                     </button>
                   </div>
-                  <p className="muted">
-                    仅在点击时通过本机已登录的 <code>gh</code> 只读查询 GitHub 仓库是否为 Fork
-                    及上游父仓库信息。日常扫描与刷新保持完全离线、零网络耗时。
-                  </p>
+                  <p className="muted">{t('settings:github.verifyDesc')}</p>
                   {changed && (
-                    <small className="amber">请先保存当前未保存的配置后再执行核验。</small>
+                    <small className="amber">{t('settings:github.saveFirstVerify')}</small>
                   )}
                   {verifyNote && <div className="settings-callout green">{verifyNote}</div>}
                 </section>
@@ -729,16 +769,14 @@ export function SettingsView() {
                   <div className="row spread wrap">
                     <h3>
                       <FolderSearch />
-                      扫描根目录
+                      {t('settings:scan.rootsTitle')}
                     </h3>
                     <button type="button" onClick={() => directory(false)}>
                       <FolderPlus />
-                      添加扫描目录
+                      {t('settings:scan.addRoot')}
                     </button>
                   </div>
-                  <p className="muted">
-                    关闭开关可保留预设，重新开启即可恢复。已删除的目录可通过「添加扫描目录」重新加入。
-                  </p>
+                  <p className="muted">{t('settings:scan.rootsDesc')}</p>
                   <div className="root-groups">
                     {byGroup(draft.scanRoots, (r) => r.group).map(([groupKey, items]) => (
                       <div className="root-group" key={groupKey}>
@@ -757,20 +795,20 @@ export function SettingsView() {
                               </code>
                             </label>
                             <Select
-                              ariaLabel={r.label + ' 深度'}
+                              ariaLabel={t('settings:scan.depthAria', { label: r.label })}
                               value={String(r.depth)}
                               disabled={r.group === 'standalone'}
                               align="end"
                               options={[1, 2, 3, 4].map((d) => ({
                                 value: String(d),
-                                label: `深度 ${d}`,
+                                label: t('settings:scan.depth', { depth: d }),
                               }))}
                               onChange={(v) => editRoot(r, { depth: Number(v) })}
                             />
                             <button
                               type="button"
                               className="icon"
-                              title="移除扫描目录"
+                              title={t('settings:scan.removeRoot')}
                               onClick={() =>
                                 patch({ scanRoots: draft.scanRoots.filter((x) => x !== r) })
                               }
@@ -788,9 +826,11 @@ export function SettingsView() {
                   <div className="row spread">
                     <h3>
                       <Undo2 />
-                      已忽略项目
+                      {t('settings:scan.ignoredTitle')}
                     </h3>
-                    <span className="settings-pill muted">{draft.ignoredPaths.length} 项</span>
+                    <span className="settings-pill muted">
+                      {t('settings:scan.ignoredCount', { count: draft.ignoredPaths.length })}
+                    </span>
                   </div>
                   {draft.ignoredPaths.length ? (
                     <div className="ignored-list">
@@ -806,13 +846,13 @@ export function SettingsView() {
                             }
                           >
                             <Undo2 />
-                            恢复扫描
+                            {t('settings:scan.restore')}
                           </button>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <div className="settings-empty-box">暂无已忽略项目</div>
+                    <div className="settings-empty-box">{t('settings:scan.ignoredEmpty')}</div>
                   )}
                 </section>
               </>
@@ -823,7 +863,7 @@ export function SettingsView() {
                 <section className="panel">
                   <h3>
                     <Archive />
-                    代码归档目标
+                    {t('settings:archive.targetTitle')}
                   </h3>
                   <div className="row spread settings-dir-bar">
                     <code className="grow ellipsis" title={draft.targetDir}>
@@ -831,16 +871,16 @@ export function SettingsView() {
                     </code>
                     <button type="button" onClick={() => directory(true)}>
                       <FolderOpen />
-                      选择目录
+                      {t('settings:archive.chooseDir')}
                     </button>
                   </div>
                   <div className="mode-cards">
                     {(
-                      entries({
-                        unified: '统一归拢到代码工作区',
-                        in_place: '原地子目录',
-                      }) as ['unified' | 'in_place', string][]
-                    ).map(([k, v]) => (
+                      [
+                        ['unified', t('settings:archive.mode.unified'), t('settings:archive.mode.unifiedDesc')],
+                        ['in_place', t('settings:archive.mode.in_place'), t('settings:archive.mode.in_placeDesc')],
+                      ] as ['unified' | 'in_place', string, string][]
+                    ).map(([k, v, desc]) => (
                       <label
                         key={k}
                         className={'mode-card ' + (draft.mode === k ? 'chosen' : '')}
@@ -853,11 +893,7 @@ export function SettingsView() {
                         />
                         <div className="mode-card-copy">
                           <strong>{v}</strong>
-                          <small>
-                            {k === 'unified'
-                              ? '将归档项目集中移动到统一工作区目录下'
-                              : '在各项目原父目录下按分类建子目录存放'}
-                          </small>
+                          <small>{desc}</small>
                         </div>
                       </label>
                     ))}
@@ -865,27 +901,30 @@ export function SettingsView() {
                   <div className="code-box">
                     {['active', 'lab', 'refs', 'archive/' + new Date().getFullYear()].map((x) => (
                       <code key={x}>
-                        {draft.mode === 'unified' ? draft.targetDir : '项目父目录'}/{x}/项目名
+                        {draft.mode === 'unified'
+                          ? draft.targetDir
+                          : t('settings:archive.parentDir')}
+                        /{x}/{t('settings:archive.projectName')}
                       </code>
                     ))}
                   </div>
-                  <small>索引始终导出到归档目标下的 INDEX.md。</small>
+                  <small>{t('settings:archive.indexPath')}</small>
                 </section>
 
                 <section className="panel">
                   <div className="row spread">
                     <h3>
                       <Trash2 />
-                      可清理产物规则
+                      {t('settings:archive.rulesTitle')}
                     </h3>
                     <span className="settings-pill muted">
-                      已启用 {enabledRules} / {draft.artifactRules.length}
+                      {t('settings:archive.rulesEnabled', {
+                        enabled: enabledRules,
+                        total: draft.artifactRules.length,
+                      })}
                     </span>
                   </div>
-                  <p className="muted">
-                    按目录名匹配。target 限 Rust 或 Maven，build 限 Gradle 或
-                    Maven。自定义规则请避开源码和本地数据目录。
-                  </p>
+                  <p className="muted">{t('settings:archive.rulesDesc')}</p>
                   <div className="rules">
                     {draft.artifactRules.map((a) => (
                       <div className="row rule-item" key={a.name}>
@@ -909,7 +948,7 @@ export function SettingsView() {
                           <button
                             type="button"
                             className="icon"
-                            title="移除规则"
+                            title={t('settings:archive.removeRule')}
                             onClick={() =>
                               patch({
                                 artifactRules: draft.artifactRules.filter((x) => x !== a),
@@ -925,7 +964,7 @@ export function SettingsView() {
                   <div className="row">
                     <input
                       className="grow"
-                      placeholder="输入自定义目录名（如 .parcel-cache）"
+                      placeholder={t('settings:archive.rulePlaceholder')}
                       value={rule}
                       onChange={(e) => setRule(e.target.value)}
                       onKeyDown={(e) => {
@@ -937,7 +976,7 @@ export function SettingsView() {
                     />
                     <button type="button" disabled={!rule.trim()} onClick={addRule}>
                       <Plus />
-                      添加规则
+                      {t('settings:archive.addRule')}
                     </button>
                   </div>
                 </section>

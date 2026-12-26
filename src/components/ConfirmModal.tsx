@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ArrowRight, RefreshCw, X, ShieldCheck, LoaderCircle, FileDown, AppWindow } from 'lucide-react'
 import type { ExecutionReport, PlannedAction } from '../types'
-import { api } from '../lib/api'
+import { api, decodeIpcError } from '../lib/api'
 import { actions, bytes, ideLinkStatus, sum } from '../lib/format'
 import { useWorkspace } from '../lib/workspace'
 import { Dialog, RiskTags } from './Common'
 import { LogRow } from './HistoryView'
 
 export function ConfirmModal() {
+  const { t } = useTranslation()
   const { queue, setQueue, setModal, refresh, go, busy, exportIndex, notice } = useWorkspace()
   const [preview, setPreview] = useState<{ queue: PlannedAction[]; report: ExecutionReport }>()
   const [result, setResult] = useState<ExecutionReport>()
@@ -36,18 +38,18 @@ export function ConfirmModal() {
           report.items.length !== queue.length ||
           report.items.some((i, n) => i.projectId !== queue[n].projectId || i.action !== queue[n].action)
         ) {
-          setError('预演结果与队列不一致，请刷新。')
+          setError(t('common:confirm.previewMismatch'))
           return
         }
         setPreview({ queue, report })
       })
       .catch((e) => {
-        if (active) setError(String(e))
+        if (active) setError(decodeIpcError(e))
       })
     return () => {
       active = false
     }
-  }, [queue, revision, result])
+  }, [queue, revision, result, t])
   const report = preview?.queue === queue ? preview.report : undefined
   const items = report?.items ?? []
   const conflict = items.some((i) => i.conflict !== null)
@@ -78,12 +80,12 @@ export function ConfirmModal() {
       setQueue([])
     } catch (e) {
       invalidate()
-      setError('执行中止，请核对日志并重新预演。' + String(e))
+      setError(t('common:confirm.aborted', { error: decodeIpcError(e) }))
     } finally {
       try {
         await refresh()
       } catch (e) {
-        setError('刷新缓存失败，请核对操作日志。' + String(e))
+        setError(t('common:confirm.refreshFailed', { error: decodeIpcError(e) }))
       }
       sending.current = false
       setWorking(false)
@@ -91,14 +93,17 @@ export function ConfirmModal() {
   }
   const failures = result?.logs.some((l) => l.status === 'failed' && l.action !== 'clean_ide_record')
   return (
-    <Dialog wide={!result} locked={working} close={close} title={result ? '执行结果' : '队列预演 · Dry-Run'}>
+    <Dialog wide={!result} locked={working} close={close} title={t(result ? 'common:confirm.titleResult' : 'common:confirm.titlePreview')}>
       <div className="modal-body scroll">
         {error && <div className="danger">{error}</div>}
         {result ? (
           <>
             <h3>
-              {failures ? '执行遇到错误，后续项目已停止' : '执行完成'} · {result.logs.length} 条记录 ·
-              可释放 {bytes(sum(result.logs, (l) => l.freedBytes))}
+              {t(failures ? 'common:confirm.resultFailed' : 'common:confirm.resultDone')} ·{' '}
+              {t('common:confirm.resultSummary', {
+                count: result.logs.length,
+                size: bytes(sum(result.logs, (l) => l.freedBytes)),
+              })}
             </h3>
             {result.logs.map((log) => (
               <LogRow key={log.id} log={log} />
@@ -110,24 +115,24 @@ export function ConfirmModal() {
           <>
             <p className="row muted">
               <ShieldCheck />
-              以下为预演，不会修改文件。清理项进入 macOS 废纸篓，可通过 Finder 放回原处。
+              {t('common:confirm.previewNote')}
             </p>
             {!report && !error && (
               <p className="row">
                 <LoaderCircle className="spin" />
-                正在重新扫描并核对路径…
+                {t('common:confirm.rescanning')}
               </p>
             )}
             {conflict && (
               <div className="danger row spread">
-                请先处理所有冲突。
+                {t('common:confirm.conflicts')}
                 <button
                   disabled={working}
                   onClick={() =>
                     remove(items.filter((i) => i.conflict !== null).map((i) => i.projectId))
                   }
                 >
-                  移除全部冲突项
+                  {t('common:confirm.removeConflicts')}
                 </button>
               </div>
             )}
@@ -140,12 +145,15 @@ export function ConfirmModal() {
               >
                 <div className="row spread">
                   <h3>
-                    {actions[i.action]} · 预计释放 {bytes(i.estimatedBytes)}
+                    {t('common:confirm.itemTitle', {
+                      action: actions[i.action],
+                      size: bytes(i.estimatedBytes),
+                    })}
                   </h3>
                   <button
                     className="icon"
-                    aria-label="从队列移除"
-                    title="从队列移除"
+                    aria-label={t('common:confirm.removeFromQueue')}
+                    title={t('common:confirm.removeFromQueue')}
                     disabled={working}
                     onClick={() => remove([i.projectId])}
                   >
@@ -159,12 +167,12 @@ export function ConfirmModal() {
                     <code>{i.destination}</code>
                   </div>
                 )}
-                {i.action === 'trash_project' && <strong className="red">整个项目将移入废纸篓</strong>}
+                {i.action === 'trash_project' && <strong className="red">{t('common:confirm.trashWhole')}</strong>}
                 {i.action === 'trash_project' && !!(i.ideLinks ?? []).length && (
                   <div className="preview-ide-links">
                     <div className="row preview-ide-head">
                       <AppWindow />
-                      <span>关联 IDE 记录</span>
+                      <span>{t('common:confirm.ideRecords')}</span>
                     </div>
                     <div className="preview-ide-list">
                       {i.ideLinks.map((link) => {
@@ -188,10 +196,10 @@ export function ConfirmModal() {
                     </div>
                   </div>
                 )}
-                {i.action === 'ignore' && <small>从盘点结果中隐藏，不修改项目文件。</small>}
+                {i.action === 'ignore' && <small>{t('common:confirm.ignoreNote')}</small>}
                 {!!i.artifacts.length && (
                   <div>
-                    将移入废纸篓的产物
+                    {t('common:confirm.artifactsTrash')}
                     {i.artifacts.map((a) => (
                       <div key={a.path} className="row spread">
                         <code>{a.path}</code>
@@ -201,7 +209,11 @@ export function ConfirmModal() {
                   </div>
                 )}
                 <RiskTags flags={i.risks} />
-                {i.conflict && <strong className="red">冲突 · {i.conflict}</strong>}
+                {i.conflict && (
+                  <strong className="red">
+                    {t('common:confirm.conflict', { reason: decodeIpcError(i.conflict) })}
+                  </strong>
+                )}
               </article>
             ))}
           </>
@@ -212,7 +224,7 @@ export function ConfirmModal() {
           <div className="row spread">
             <button disabled={working || !!busy} onClick={exportIndex}>
               <FileDown />
-              导出 INDEX.md
+              {t('common:confirm.exportIndex')}
             </button>
             <div className="row">
               <button
@@ -222,10 +234,10 @@ export function ConfirmModal() {
                   go('history')
                 }}
               >
-                前往操作日志
+                {t('common:confirm.goHistory')}
               </button>
               <button className="primary" disabled={working} onClick={close}>
-                关闭
+                {t('common:app.close')}
               </button>
             </div>
           </div>
@@ -240,11 +252,9 @@ export function ConfirmModal() {
                     checked={cleanIdeLinks}
                     onChange={(e) => setCleanIdeLinks(e.target.checked)}
                   />
-                  移入废纸篓后同步清理关联 IDE 中的项目记录
+                  {t('common:confirm.cleanIdeOption')}
                 </label>
-                <small className="muted">
-                  Orca 走官方侧边栏隐藏接口；JetBrains / VS Code / Trae 仅在未运行时备份后清理，运行中将自动跳过以防损坏配置
-                </small>
+                <small className="muted">{t('common:confirm.cleanIdeNote')}</small>
               </div>
             )}
             <label className="check-risk">
@@ -254,11 +264,14 @@ export function ConfirmModal() {
                 checked={checked}
                 onChange={(e) => confirm(e.target.checked)}
               />
-              我已逐项核对上述路径与风险提示，理解归档移动与废纸篓影响
+              {t('common:confirm.riskCheck')}
             </label>
             <div className="row">
               <strong className="grow">
-                {queue.length} 项 · 预计释放 {report ? bytes(sum(items, (i) => i.estimatedBytes)) : '—'}
+                {t('common:confirm.queueSummary', {
+                  count: queue.length,
+                  size: report ? bytes(sum(items, (i) => i.estimatedBytes)) : '—',
+                })}
               </strong>
               <button
                 className="primary"
@@ -269,16 +282,16 @@ export function ConfirmModal() {
                 }}
               >
                 <RefreshCw />
-                仅刷新预演（不改文件）
+                {t('common:confirm.refreshPreview')}
               </button>
               <button className="danger-btn" disabled={!canExecute} onClick={execute}>
                 {working ? (
                   <>
                     <LoaderCircle className="spin" />
-                    正在执行…
+                    {t('common:confirm.executing')}
                   </>
                 ) : (
-                  '正式执行'
+                  t('common:confirm.execute')
                 )}
               </button>
             </div>

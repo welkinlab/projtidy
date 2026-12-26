@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronRight, FileText, GitCommitHorizontal } from 'lucide-react'
 import type { ProjectRecord } from '../types'
 import { api } from '../lib/api'
@@ -116,6 +117,7 @@ export function QuickLookModal({
   total?: number
   step?: (delta: -1 | 1) => void
 }) {
+  const { t } = useTranslation()
   const [readme, setReadme] = useState<string>()
   const { notice } = useWorkspace()
   useEffect(() => {
@@ -126,7 +128,7 @@ export function QuickLookModal({
         if (active) setReadme(text || '')
       },
       (error) => {
-        if (active) setReadme('__ERR__' + error)
+        if (active) setReadme('__ERR__' + String(error))
       },
     )
     return () => {
@@ -156,20 +158,20 @@ export function QuickLookModal({
   }
   const hasNav = step && typeof index === 'number' && typeof total === 'number' && total > 1
   return (
-    <Dialog wide title={'快速预览 · ' + p.name} close={dismiss}>
+    <Dialog wide title={t('projects:quickLook.title', { name: p.name })} close={dismiss}>
       <div className="quick-look">
         <ProjectInspector p={p} quick />
         <section className="scroll readme">
           <div className="row spread readme-head">
             <h3>
               <FileText />
-              README <small>前 6,000 字符</small>
+              {t('projects:quickLook.readme')} <small>{t('projects:quickLook.firstChars')}</small>
             </h3>
             {hasNav && (
               <div className="row quick-nav">
                 <button
                   className="icon"
-                  title="上一个项目 (←)"
+                  title={t('projects:quickLook.prev')}
                   disabled={index <= 0}
                   onClick={() => step(-1)}
                 >
@@ -180,7 +182,7 @@ export function QuickLookModal({
                 </small>
                 <button
                   className="icon"
-                  title="下一个项目 (→)"
+                  title={t('projects:quickLook.next')}
                   disabled={index >= total - 1}
                   onClick={() => step(1)}
                 >
@@ -190,33 +192,33 @@ export function QuickLookModal({
             )}
           </div>
           {readme === undefined ? (
-            <p className="muted">正在读取…</p>
+            <p className="muted">{t('projects:quickLook.loading')}</p>
           ) : readme.startsWith('__ERR__') ? (
-            <p className="red">无法预览 README · {readme.slice(7)}</p>
+            <p className="red">{t('projects:quickLook.error', { error: readme.slice(7) })}</p>
           ) : readme ? (
             <MarkdownPreview text={readme} />
           ) : (
-            <p className="muted">未发现可安全读取的 README。</p>
+            <p className="muted">{t('projects:quickLook.empty')}</p>
           )}
           <div className="readme-commits">
             <h3>
               <GitCommitHorizontal />
-              最近提交
+              {t('projects:quickLook.recentCommits')}
             </h3>
             {p.git.recentCommitSubjects.slice(0, 8).map((s, i) => (
               <p key={i} className="commit-item">
                 {s}
               </p>
             ))}
-            {!p.git.recentCommitSubjects.length && <small>无提交记录</small>}
+            {!p.git.recentCommitSubjects.length && <small>{t('projects:quickLook.noCommits')}</small>}
           </div>
         </section>
       </div>
       <footer className="row spread">
         <small className={notice?.bad ? 'red' : ''}>
-          {notice?.text || '只读文本预览 · 备注和标签保存在项目库中'}
+          {notice?.text || t('projects:quickLook.footerNote')}
         </small>
-        <small>← / → 切换项目 · Space / Esc 关闭</small>
+        <small>{t('projects:quickLook.footerNav')}</small>
       </footer>
     </Dialog>
   )

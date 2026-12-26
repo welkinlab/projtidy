@@ -1,4 +1,5 @@
 use crate::models::{GitHealth, RepoOrigin};
+use crate::i18n_err;
 use anyhow::{anyhow, ensure, Result};
 use std::{
     io::Read,
@@ -116,14 +117,22 @@ pub fn normalize_owners(owners: &[String]) -> Result<Vec<String>> {
         ensure!(
             trimmed.chars().count() <= 100
                 && !trimmed.chars().any(|c| c.is_whitespace() || c.is_control()),
-            "Git 账号名不能包含空白或超过 100 个字符"
+            "{}",
+            i18n_err::msg(
+                "git.ownerInvalid",
+                "Git account names cannot contain whitespace or exceed 100 characters"
+            )
         );
         let lower = trimmed.to_lowercase();
         if !out.contains(&lower) {
             out.push(lower);
         }
     }
-    ensure!(out.len() <= 50, "最多配置 50 个 Git 账号名");
+    ensure!(
+        out.len() <= 50,
+        "{}",
+        i18n_err::msg("git.tooManyOwners", "At most 50 Git account names")
+    );
     Ok(out)
 }
 
@@ -305,9 +314,10 @@ pub struct GithubForkInfo {
 
 pub fn query_github_forks(repos: &[(String, String)]) -> Result<Vec<Option<GithubForkInfo>>> {
     let gh = find_gh().ok_or_else(|| {
-        anyhow!(
-            "未检测到已登录的 gh CLI，请在终端运行 gh auth login，或在设置中配置账号名使用离线识别"
-        )
+        anyhow!(i18n_err::msg(
+            "gh.missingOrUnauthed",
+            "GitHub CLI (gh) is not installed or not logged in; run gh auth login or configure account names in Settings for offline detection"
+        ))
     })?;
     let mut results = Vec::with_capacity(repos.len());
     for chunk in repos.chunks(40) {
@@ -315,7 +325,8 @@ pub fn query_github_forks(repos: &[(String, String)]) -> Result<Vec<Option<Githu
         for (i, (owner, repo)) in chunk.iter().enumerate() {
             ensure!(
                 is_github_ident(owner) && is_github_ident(repo),
-                "无效的 GitHub 仓库名"
+                "{}",
+                i18n_err::msg("git.invalidRepoName", "Invalid GitHub repository name")
             );
             query.push_str(&format!(
                 " r{i}: repository(owner: \"{owner}\", name: \"{repo}\") {{ isFork owner {{ login }} parent {{ nameWithOwner url }} }}"
@@ -331,16 +342,19 @@ pub fn query_github_forks(repos: &[(String, String)]) -> Result<Vec<Option<Githu
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|_| {
-                anyhow!("未检测到已登录的 gh CLI，请在终端运行 gh auth login，或在设置中配置账号名使用离线识别")
+                anyhow!(i18n_err::msg(
+                    "gh.missingOrUnauthed",
+                    "GitHub CLI (gh) is not installed or not logged in; run gh auth login or configure account names in Settings for offline detection"
+                ))
             })?;
         let mut out_pipe = child
             .stdout
             .take()
-            .ok_or_else(|| anyhow!("无法读取 gh 输出"))?;
+            .ok_or_else(|| anyhow!(i18n_err::msg("gh.readOutput", "Unable to read gh output")))?;
         let mut err_pipe = child
             .stderr
             .take()
-            .ok_or_else(|| anyhow!("无法读取 gh 错误输出"))?;
+            .ok_or_else(|| anyhow!(i18n_err::msg("gh.readError", "Unable to read gh error output")))?;
         let out_reader = std::thread::spawn(move || {
             let mut bytes = Vec::new();
             let _ = out_pipe.read_to_end(&mut bytes);
@@ -353,11 +367,20 @@ pub fn query_github_forks(repos: &[(String, String)]) -> Result<Vec<Option<Githu
         });
         let Some(status) = child
             .wait_timeout(Duration::from_secs(15))
-            .map_err(|e| anyhow!("执行 gh 失败：{e}"))?
+            .map_err(|e| {
+                anyhow!(i18n_err::msg_with(
+                    "gh.execFailed",
+                    format!("Failed to run gh: {e}"),
+                    &[("error", serde_json::json!(e.to_string()))]
+                ))
+            })?
         else {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(anyhow!("GitHub 核验超时，请检查网络连接后重试"));
+            return Err(anyhow!(i18n_err::msg(
+                "gh.verifyTimeout",
+                "GitHub verification timed out; check the network connection and retry"
+            )));
         };
         let stdout = out_reader.join().unwrap_or_default();
         let stderr = err_reader.join().unwrap_or_default();
@@ -376,21 +399,27 @@ pub fn query_github_forks(repos: &[(String, String)]) -> Result<Vec<Option<Githu
                     || err_lower.contains("gh_token")
                     || err_lower.contains("http 401")
                 {
-                    return Err(anyhow!(
-                        "未检测到已登录的 gh CLI，请在终端运行 gh auth login，或在设置中配置账号名使用离线识别"
-                    ));
+                    return Err(anyhow!(i18n_err::msg(
+                        "gh.missingOrUnauthed",
+                        "GitHub CLI (gh) is not installed or not logged in; run gh auth login or configure account names in Settings for offline detection"
+                    )));
                 }
                 let detail = stderr.trim();
-                return Err(anyhow!(
-                    "GitHub 核验失败：{}",
-                    if detail.is_empty() {
-                        "请检查 gh 登录状态与网络"
-                    } else {
-                        detail
-                    }
-                ));
+                let fallback = if detail.is_empty() {
+                    "GitHub verification failed; check gh login status and network".to_owned()
+                } else {
+                    format!("GitHub verification failed: {detail}")
+                };
+                return Err(anyhow!(i18n_err::msg_with(
+                    "gh.verifyFailed",
+                    fallback,
+                    &[("detail", serde_json::json!(detail))]
+                )));
             }
-            return Err(anyhow!("GitHub 返回结果格式异常"));
+            return Err(anyhow!(i18n_err::msg(
+                "gh.invalidResponse",
+                "GitHub returned an unexpected result format"
+            )));
         }
         let data = data.unwrap();
         for i in 0..chunk.len() {
@@ -434,26 +463,26 @@ pub fn classify_origin(
     override_val: Option<RepoOrigin>,
 ) -> (RepoOrigin, String) {
     if let Some(ov) = override_val {
-        return (ov, "手动标记".into());
+        return (ov, "Manually marked".into());
     }
     if !git.is_repo {
-        return (RepoOrigin::Own, "本地目录（无 Git）".into());
+        return (RepoOrigin::Own, "Local folder (no Git)".into());
     }
     if git.github_fork == Some(true) {
         let suffix = git
             .github_parent
             .as_ref()
-            .map(|p| format!("（源自 {p}）"))
+            .map(|p| format!(" (from {p})"))
             .unwrap_or_default();
-        return (RepoOrigin::Fork, format!("GitHub 核验为 Fork{suffix}"));
+        return (RepoOrigin::Fork, format!("GitHub verified as a fork{suffix}"));
     }
     if git.upstream_url.is_some() {
-        return (RepoOrigin::Fork, "检测到 upstream 上游仓库".into());
+        return (RepoOrigin::Fork, "Detected upstream repository".into());
     }
     if git.remote_url.is_none() {
-        return (RepoOrigin::Own, "本地 Git 仓库（无远程）".into());
+        return (RepoOrigin::Own, "Local Git repository (no remote)".into());
     }
-    let owner = git.remote_owner.as_deref().unwrap_or("未知");
+    let owner = git.remote_owner.as_deref().unwrap_or("unknown");
     let owner_is_mine = git
         .remote_owner
         .as_deref()
@@ -461,35 +490,35 @@ pub fn classify_origin(
     if !my_owners.is_empty() {
         if owner_is_mine {
             if git.github_fork == Some(false) {
-                (RepoOrigin::Own, format!("GitHub 核验为自有仓库（{owner}）"))
+                (RepoOrigin::Own, format!("GitHub verified as an owned repository ({owner})"))
             } else if git.root_author_is_self == Some(false)
                 && git.author_match_ratio.is_some_and(|r| r < 0.3)
             {
                 (
                     RepoOrigin::Fork,
-                    format!("远程归属 {owner} 但历史提交主要来自他人（疑似 Fork）"),
+                    format!("Remote owner {owner}, but history is mostly from others (likely a fork)"),
                 )
             } else {
-                (RepoOrigin::Own, format!("远程归属 {owner}"))
+                (RepoOrigin::Own, format!("Remote owner {owner}"))
             }
         } else {
-            (RepoOrigin::ThirdParty, format!("外部仓库（归属 {owner}）"))
+            (RepoOrigin::ThirdParty, format!("Third-party repository (owned by {owner})"))
         }
     } else if git.root_author_is_self == Some(true)
         || git.author_match_ratio.is_some_and(|r| r >= 0.5)
     {
-        (RepoOrigin::Own, "提交作者主要为本机用户".into())
+        (RepoOrigin::Own, "Commit authors are mostly this machine's user".into())
     } else if git.root_author_is_self == Some(false)
         && git.author_match_ratio.is_some_and(|r| r == 0.0)
     {
         (
             RepoOrigin::ThirdParty,
-            format!("克隆自 {owner}（非本机提交）"),
+            format!("Cloned from {owner} (no local commits)"),
         )
     } else {
         (
             RepoOrigin::Unknown,
-            "请在设置中填写我的 Git 账号名以精准识别".into(),
+            "Add your Git account names in Settings for precise detection".into(),
         )
     }
 }

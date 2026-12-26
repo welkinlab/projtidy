@@ -3,6 +3,7 @@ mod commands;
 mod executor;
 mod git_inspector;
 mod github_repos;
+mod i18n_err;
 mod ide_links;
 mod models;
 mod scanner;
@@ -57,7 +58,7 @@ pub fn run() {
             commands::open_privacy_settings
         ])
         .run(tauri::generate_context!())
-        .expect("ProjTidy 启动失败");
+        .expect("ProjTidy failed to start");
 }
 
 #[cfg(test)]

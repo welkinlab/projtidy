@@ -1,30 +1,51 @@
+import i18n from '../i18n'
 import type { AgeBucket, ProjectRecord, SizeBucket, Target, Category, RepoOrigin } from '../types'
 import { categories, entries, origins } from './format'
-export const folders = entries(categories).filter(
-  (pair): pair is [Category, string] => pair[0] !== 'none',
-)
-export const originFolders: [RepoOrigin, string][] = [
-  ['own', origins.own],
-  ['fork', origins.fork],
-  ['third_party', origins.third_party],
+
+type Translate = (key: string, options?: Record<string, unknown>) => string
+const tr: Translate = (key, options) =>
+  (i18n.t as unknown as Translate)(key, options) as string
+
+export function folders(): [Category, string][] {
+  return entries(categories).filter((pair): pair is [Category, string] => pair[0] !== 'none')
+}
+
+export function originFolders(): [RepoOrigin, string][] {
+  return [
+    ['own', origins.own],
+    ['fork', origins.fork],
+    ['third_party', origins.third_party],
+  ]
+}
+
+export const ageBucketKeys: AgeBucket[] = [
+  'within_1m',
+  '1m_6m',
+  '6m_1y',
+  '1y_2y',
+  '2y_3y',
+  '3y_plus',
 ]
-export const ageBuckets: [AgeBucket, string][] = [
-  ['within_1m', '1 个月内'],
-  ['1m_6m', '1–6 个月'],
-  ['6m_1y', '半年–1 年'],
-  ['1y_2y', '1–2 年'],
-  ['2y_3y', '2–3 年'],
-  ['3y_plus', '3 年及以上'],
+export function ageBuckets(): [AgeBucket, string][] {
+  return ageBucketKeys.map((key) => [key, ageBucketLabel(key)])
+}
+export function ageBucketLabel(bucket: AgeBucket): string {
+  return tr(`projects:library.age.${bucket}`)
+}
+
+export const sizeBucketKeys: SizeBucket[] = [
+  'gte_1g',
+  '500m_1g',
+  '100m_500m',
+  '10m_100m',
+  'lt_10m',
 ]
-export const ageBucketLabels = Object.fromEntries(ageBuckets) as Record<AgeBucket, string>
-export const sizeBuckets: [SizeBucket, string][] = [
-  ['gte_1g', '1 GB 及以上'],
-  ['500m_1g', '500 MB–1 GB'],
-  ['100m_500m', '100–500 MB'],
-  ['10m_100m', '10–100 MB'],
-  ['lt_10m', '10 MB 以下'],
-]
-export const sizeBucketLabels = Object.fromEntries(sizeBuckets) as Record<SizeBucket, string>
+export function sizeBuckets(): [SizeBucket, string][] {
+  return sizeBucketKeys.map((key) => [key, sizeBucketLabel(key)])
+}
+export function sizeBucketLabel(bucket: SizeBucket): string {
+  return tr(`projects:library.size.${bucket}`)
+}
 
 const MB = 1024 ** 2
 const GB = 1024 ** 3
@@ -86,12 +107,13 @@ export function matchesAgeFilter(ts: number, filter: string, now = Date.now()) {
 }
 export const cardZoom = { min: 195, max: 340, step: 12, initial: 232 }
 export const mime = 'application/x-projtidy-projects'
-export const smart = {
-  heavy: '可释放大户',
-  stale: '超过 180 天未动',
-  private: '含敏感文件',
-  noGit: '无 Git 托管',
-  star: '已标星',
+export type SmartKey = 'heavy' | 'stale' | 'private' | 'noGit' | 'star'
+export const smartKeys: SmartKey[] = ['heavy', 'stale', 'private', 'noGit', 'star']
+export function smartOptions(): [SmartKey, string][] {
+  return smartKeys.map((key) => [key, smartLabel(key)])
+}
+export function smartLabel(key: SmartKey): string {
+  return tr(`projects:library.smart.${key}`)
 }
 export function inFolder(p: ProjectRecord, t: Target) {
   if (t.category) return p.ai?.category === t.category
@@ -122,14 +144,20 @@ export function inFolder(p: ProjectRecord, t: Target) {
 export function titleOf(t: Target) {
   if (t.category) return categories[t.category]
   if (t.origin) return origins[t.origin]
-  if (t.age) return '最后修改 · ' + ageBucketLabels[t.age]
-  if (t.size) return '文件大小 · ' + sizeBucketLabels[t.size]
-  if (t.smart) return smart[t.smart]
+  if (t.age) return tr('projects:library.title.lastModified', { bucket: ageBucketLabel(t.age) })
+  if (t.size) return tr('projects:library.title.size', { bucket: sizeBucketLabel(t.size) })
+  if (t.smart) return smartLabel(t.smart)
   if (t.tag) return '#' + t.tag
   if (t.root) return t.root
-  if (t.preset) return t.preset === 'large' ? '可释放空间排行' : '未分类'
-  if (t.tab) return t.tab === 'duplicates' ? '疑似重复' : '风险预警'
-  return '全部项目'
+  if (t.preset)
+    return t.preset === 'large'
+      ? tr('projects:library.title.presetLarge')
+      : tr('projects:library.title.presetUnclassified')
+  if (t.tab)
+    return t.tab === 'duplicates'
+      ? tr('projects:library.title.duplicates')
+      : tr('projects:library.title.risks')
+  return tr('projects:library.title.all')
 }
 export function purposeInfo(p: ProjectRecord): {
   text: string
@@ -139,7 +167,7 @@ export function purposeInfo(p: ProjectRecord): {
   if (p.ai?.summary.trim()) return { text: p.ai.summary.trim(), source: 'ai' }
   if (p.git.recentCommitSubjects[0])
     return { text: p.git.recentCommitSubjects[0], source: 'git' }
-  return { text: '暂无说明 · 点 ✨ 分析或右侧记备注', source: 'empty' }
+  return { text: tr('projects:library.purposeEmpty'), source: 'empty' }
 }
 export function purpose(p: ProjectRecord) {
   return purposeInfo(p).text
@@ -155,15 +183,20 @@ export type SortKey =
   | 'name'
 export type SortDir = 'asc' | 'desc'
 
-export const sorting: Record<SortKey, string> = {
-  release: '可释放空间',
-  size: '总大小',
-  modified: '修改时间',
-  category: '分类 / 标签',
-  stack: '技术栈',
-  risk: 'Git / 风险',
-  stars: '星级评分',
-  name: '项目名称',
+export const sortKeys: SortKey[] = [
+  'release',
+  'size',
+  'modified',
+  'category',
+  'stack',
+  'risk',
+  'stars',
+  'name',
+]
+export function sorting(): Record<SortKey, string> {
+  return Object.fromEntries(
+    sortKeys.map((key) => [key, tr(`projects:library.sorting.${key}`)]),
+  ) as Record<SortKey, string>
 }
 
 export const defaultSortDir: Record<SortKey, SortDir> = {
@@ -193,6 +226,7 @@ export function compare(
   dir: SortDir = defaultSortDir[sort],
 ) {
   let diff = 0
+  const locale = i18n.language || 'en'
   switch (sort) {
     case 'release':
       diff = a.artifactBytes - b.artifactBytes
@@ -211,7 +245,7 @@ export function compare(
         const ta = a.meta.tags.join('\u0000')
         const tb = b.meta.tags.join('\u0000')
         if (!!ta !== !!tb) diff = ta ? -1 : 1
-        else diff = ta.localeCompare(tb, 'zh-CN')
+        else diff = ta.localeCompare(tb, locale)
       }
       break
     }
@@ -225,8 +259,14 @@ export function compare(
     case 'risk': {
       diff = a.riskFlags.length - b.riskFlags.length
       if (diff === 0) {
-        const ga = (a.git.aheadCount > 0 ? 4 : 0) + (a.git.dirtyCount + a.git.untrackedCount > 0 ? 2 : 0) + (!a.git.isRepo ? 1 : 0)
-        const gb = (b.git.aheadCount > 0 ? 4 : 0) + (b.git.dirtyCount + b.git.untrackedCount > 0 ? 2 : 0) + (!b.git.isRepo ? 1 : 0)
+        const ga =
+          (a.git.aheadCount > 0 ? 4 : 0) +
+          (a.git.dirtyCount + a.git.untrackedCount > 0 ? 2 : 0) +
+          (!a.git.isRepo ? 1 : 0)
+        const gb =
+          (b.git.aheadCount > 0 ? 4 : 0) +
+          (b.git.dirtyCount + b.git.untrackedCount > 0 ? 2 : 0) +
+          (!b.git.isRepo ? 1 : 0)
         diff = ga - gb
       }
       break
@@ -235,9 +275,9 @@ export function compare(
       diff = a.meta.rating - b.meta.rating
       break
     case 'name':
-      diff = a.name.localeCompare(b.name, 'zh-CN')
+      diff = a.name.localeCompare(b.name, locale)
       break
   }
-  if (diff === 0) return a.name.localeCompare(b.name, 'zh-CN')
+  if (diff === 0) return a.name.localeCompare(b.name, locale)
   return dir === 'asc' ? diff : -diff
 }

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Archive,
   BrushCleaning,
@@ -32,6 +33,7 @@ export function ContextMenu({
   close: () => void
   preview: () => void
 }) {
+  const { t } = useTranslation()
   const { edit, analyze, enqueue, cleanNow, notify, fail, busy } = useWorkspace()
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
@@ -79,7 +81,7 @@ export function ContextMenu({
       onContextMenu={(e) => e.preventDefault()}
     >
       <div className="ctx-head ellipsis">
-        {multi ? `已选 ${group.length} 个项目` : target.name}
+        {multi ? t('projects:context.selected', { count: group.length }) : target.name}
       </div>
       {!multi && (
         <button
@@ -90,7 +92,7 @@ export function ContextMenu({
           }}
         >
           <Eye />
-          <span>快速预览 README</span>
+          <span>{t('projects:context.previewReadme')}</span>
           <kbd>Space</kbd>
         </button>
       )}
@@ -103,13 +105,17 @@ export function ContextMenu({
         }}
       >
         <Sparkles />
-        <span>{multi ? `AI 分析这 ${group.length} 项` : 'AI 分析此项目'}</span>
+        <span>
+          {multi
+            ? t('projects:context.aiAnalyzeMany', { count: group.length })
+            : t('projects:context.aiAnalyzeOne')}
+        </span>
       </button>
       <div className="ctx-sep" />
       <div className="ctx-section">
-        <small>快速归类（不移动文件）</small>
+        <small>{t('projects:context.quickClassify')}</small>
         <div className="ctx-cats">
-          {folders.map(([cat, label]) => (
+          {folders().map(([cat, label]) => (
             <button
               key={cat}
               role="menuitem"
@@ -119,7 +125,7 @@ export function ContextMenu({
                 void edit(
                   ids,
                   { category: cat },
-                  `已将 ${ids.length} 个项目归类为 ${label}（未移动物理文件）`,
+                  t('projects:context.classifyMessage', { count: ids.length, label }),
                   multi,
                 )
               }}
@@ -131,18 +137,25 @@ export function ContextMenu({
         </div>
       </div>
       <div className="ctx-section">
-        <small>星级评分</small>
+        <small>{t('projects:context.rating')}</small>
         <div className="ctx-stars">
           {[1, 2, 3, 4, 5].map((n) => (
             <button
               key={n}
               role="menuitem"
-              title={`${n} 星`}
+              title={t('projects:context.starCount', { count: n })}
               className={!multi && target.meta.rating >= n ? 'lit' : ''}
               onClick={() => {
                 close()
                 const next = !multi && target.meta.rating === n ? 0 : n
-                void edit(ids, { rating: next }, next ? `已评 ${next} 星` : '已清除评分', multi)
+                void edit(
+                  ids,
+                  { rating: next },
+                  next
+                    ? t('projects:context.rated', { count: next })
+                    : t('projects:context.ratingCleared'),
+                  multi,
+                )
               }}
             >
               <Star fill={!multi && target.meta.rating >= n ? 'currentColor' : 'none'} />
@@ -153,10 +166,10 @@ export function ContextMenu({
             className="clear-star"
             onClick={() => {
               close()
-              void edit(ids, { rating: 0 }, '已清除评分', multi)
+              void edit(ids, { rating: 0 }, t('projects:context.ratingCleared'), multi)
             }}
           >
-            清除
+            {t('projects:context.clear')}
           </button>
         </div>
       </div>
@@ -171,7 +184,7 @@ export function ContextMenu({
             }}
           >
             <FolderSearch />
-            <span>在 Finder 中显示</span>
+            <span>{t('projects:context.revealFinder')}</span>
           </button>
           <button
             role="menuitem"
@@ -181,7 +194,7 @@ export function ContextMenu({
             }}
           >
             <Terminal />
-            <span>在终端打开</span>
+            <span>{t('projects:context.openTerminal')}</span>
           </button>
           <button
             role="menuitem"
@@ -189,12 +202,12 @@ export function ContextMenu({
               close()
               navigator.clipboard
                 .writeText(target.path)
-                .then(() => notify({ text: '已复制项目路径' }))
+                .then(() => notify({ text: t('projects:context.copiedPath') }))
                 .catch(fail)
             }}
           >
             <Copy />
-            <span>复制路径</span>
+            <span>{t('projects:context.copyPath')}</span>
           </button>
         </>
       )}
@@ -211,7 +224,7 @@ export function ContextMenu({
         }}
       >
         <BrushCleaning />
-        <span>{multi ? '批量瘦身' : '立即瘦身'}</span>
+        <span>{multi ? t('projects:context.bulkClean') : t('projects:context.cleanNow')}</span>
         {cleanable.length > 0 && (
           <small className="green">
             {bytes(cleanable.reduce((s, p) => s + p.artifactBytes, 0))}
@@ -230,7 +243,11 @@ export function ContextMenu({
         }}
       >
         <Archive />
-        <span>{multi ? `批量归档 (${group.length})` : '归档项目…'}</span>
+        <span>
+          {multi
+            ? t('projects:context.bulkArchive', { count: group.length })
+            : t('projects:context.archive')}
+        </span>
       </button>
       <button
         role="menuitem"
@@ -245,7 +262,11 @@ export function ContextMenu({
         }}
       >
         <Trash2 />
-        <span>{multi ? `移入废纸篓 (${group.length})…` : '移入废纸篓…'}</span>
+        <span>
+          {multi
+            ? t('projects:context.trashMany', { count: group.length })
+            : t('projects:context.trashOne')}
+        </span>
       </button>
     </div>
   )

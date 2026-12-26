@@ -1,5 +1,5 @@
-use crate::{ai_analyzer as ai, git_inspector, models::*, scanner, store::Store};
-use anyhow::{anyhow, bail, ensure, Context, Result};
+use crate::{ai_analyzer as ai, git_inspector, i18n_err, models::*, scanner, store::Store};
+use anyhow::{anyhow, bail, ensure, Result};
 use chrono::DateTime;
 use serde::Deserialize;
 use std::{
@@ -13,11 +13,30 @@ use std::{
 use wait_timeout::ChildExt;
 
 const GH_REPO_FIELDS: &str = "id,name,nameWithOwner,description,url,sshUrl,isPrivate,isFork,isArchived,isTemplate,pushedAt,updatedAt,createdAt,diskUsage,stargazerCount,forkCount,primaryLanguage,repositoryTopics,parent,defaultBranchRef,homepageUrl";
-const GH_MISSING_MSG: &str =
-    "未检测到 gh CLI，请先安装 GitHub CLI（brew install gh）并运行 gh auth login";
-const GH_UNAUTH_MSG: &str = "gh CLI 尚未登录 GitHub，请在终端运行 gh auth login 后重试";
+fn gh_missing() -> String {
+    i18n_err::msg(
+        "gh.missing",
+        "GitHub CLI (gh) not detected; install it (brew install gh) and run gh auth login",
+    )
+}
 
-const CLOUD_AI_INSTRUCTION: &str = "依据 GitHub 仓库描述、Topics 和 README 中的业务证据分析。禁止复读仓库语言、技术栈或统计信息，不要仅凭默认 README 或模板标记推断空项目。";
+fn gh_unauthed() -> String {
+    i18n_err::msg(
+        "gh.unauthed",
+        "gh CLI is not logged in to GitHub; run gh auth login and retry",
+    )
+}
+
+const CLOUD_AI_INSTRUCTION_ZH: &str = "依据 GitHub 仓库描述、Topics 和 README 中的业务证据分析。禁止复读仓库语言、技术栈或统计信息，不要仅凭默认 README 或模板标记推断空项目。";
+const CLOUD_AI_INSTRUCTION_EN: &str = "Analyze based on business evidence in the GitHub repo description, topics, and README. Do not repeat the repo language, tech stack, or statistics, and do not infer an empty project from a default README or template marker alone.";
+
+fn cloud_instruction(locale: &str) -> &'static str {
+    if locale == "zh-CN" {
+        CLOUD_AI_INSTRUCTION_ZH
+    } else {
+        CLOUD_AI_INSTRUCTION_EN
+    }
+}
 
 fn is_valid_ident(s: &str) -> bool {
     !s.is_empty()
@@ -30,15 +49,23 @@ fn is_valid_ident(s: &str) -> bool {
 }
 
 pub fn validate_nwo(nwo: &str) -> Result<(&str, &str)> {
-    ensure!(!nwo.trim().is_empty(), "仓库名不能为空");
-    let mut parts = nwo.split('/');
-    let owner = parts.next().context("无效的 GitHub 仓库名")?;
-    let repo = parts.next().context("无效的 GitHub 仓库名")?;
-    ensure!(parts.next().is_none(), "无效的 GitHub 仓库名：{nwo}");
     ensure!(
-        is_valid_ident(owner) && is_valid_ident(repo),
-        "无效的 GitHub 仓库名：{nwo}"
+        !nwo.trim().is_empty(),
+        "{}",
+        i18n_err::msg("github.emptyRepoName", "Repository name cannot be empty")
     );
+    let mut parts = nwo.split('/');
+    let invalid = || {
+        anyhow::anyhow!(i18n_err::msg_with(
+            "github.invalidRepoName",
+            format!("Invalid GitHub repository name: {nwo}"),
+            &[("name", serde_json::json!(nwo))]
+        ))
+    };
+    let owner = parts.next().ok_or_else(invalid)?;
+    let repo = parts.next().ok_or_else(invalid)?;
+    ensure!(parts.next().is_none(), "{}", invalid());
+    ensure!(is_valid_ident(owner) && is_valid_ident(repo), "{}", invalid());
     Ok((owner, repo))
 }
 
@@ -50,15 +77,15 @@ fn run_gh_raw(gh: &Path, args: &[&str], timeout: Duration) -> Result<(bool, Stri
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|_| anyhow!(GH_MISSING_MSG))?;
+        .map_err(|_| anyhow!(gh_missing()))?;
     let mut out_pipe = child
         .stdout
         .take()
-        .ok_or_else(|| anyhow!("无法读取 gh 标准输出"))?;
+        .ok_or_else(|| anyhow!(i18n_err::msg("gh.readOutput", "Unable to read gh stdout")))?;
     let mut err_pipe = child
         .stderr
         .take()
-        .ok_or_else(|| anyhow!("无法读取 gh 错误输出"))?;
+        .ok_or_else(|| anyhow!(i18n_err::msg("gh.readError", "Unable to read gh stderr")))?;
     let out_reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = out_pipe.read_to_end(&mut bytes);
@@ -71,11 +98,23 @@ fn run_gh_raw(gh: &Path, args: &[&str], timeout: Duration) -> Result<(bool, Stri
     });
     let Some(status) = child
         .wait_timeout(timeout)
-        .map_err(|e| anyhow!("执行 gh 失败：{e}"))?
+        .map_err(|e| {
+            anyhow!(i18n_err::msg_with(
+                "gh.execFailed",
+                format!("Failed to run gh: {e}"),
+                &[("error", serde_json::json!(e.to_string()))]
+            ))
+        })?
     else {
         let _ = child.kill();
         let _ = child.wait();
-        bail!("GitHub 命令执行超时，请检查网络连接后重试");
+        bail!(
+            "{}",
+            i18n_err::msg(
+                "gh.timeout",
+                "GitHub command timed out; check the network connection and retry"
+            )
+        );
     };
     let stdout = out_reader.join().unwrap_or_default();
     let stderr = err_reader.join().unwrap_or_default();
@@ -159,8 +198,12 @@ struct RawGhRepo {
 }
 
 pub fn parse_gh_repos(raw_json: &str) -> Result<Vec<GithubRepoRecord>> {
-    let rows: Vec<RawGhRepo> =
-        serde_json::from_str(raw_json).context("解析 gh repo list JSON 失败")?;
+    let rows: Vec<RawGhRepo> = serde_json::from_str(raw_json).map_err(|_| {
+        anyhow::anyhow!(i18n_err::msg(
+            "github.parseGhListFailed",
+            "Failed to parse gh repo list JSON"
+        ))
+    })?;
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
         let parent_nwo = r.parent.and_then(|p| {
@@ -292,7 +335,7 @@ fn effective_owners(my_owners: &[String], login: &str) -> Vec<String> {
 }
 
 pub fn sync_repos(store: &Store) -> Result<GithubInventory> {
-    let gh = git_inspector::find_gh().ok_or_else(|| anyhow!(GH_MISSING_MSG))?;
+    let gh = git_inspector::find_gh().ok_or_else(|| anyhow!(gh_missing()))?;
 
     let mut login = String::new();
     if let Ok((ok, out, err)) = run_gh_raw(
@@ -303,7 +346,7 @@ pub fn sync_repos(store: &Store) -> Result<GithubInventory> {
         if ok {
             login = out.trim().to_owned();
         } else if is_auth_error(&out, &err) {
-            bail!(GH_UNAUTH_MSG);
+            bail!("{}", gh_unauthed());
         }
     }
     if login.is_empty() {
@@ -324,16 +367,22 @@ pub fn sync_repos(store: &Store) -> Result<GithubInventory> {
     )?;
     if !ok {
         if is_auth_error(&stdout, &stderr) {
-            bail!(GH_UNAUTH_MSG);
+            bail!("{}", gh_unauthed());
         }
-        let detail = stderr.trim();
+        let raw = stderr.trim();
+        let detail = if raw.is_empty() {
+            "check the network connection and gh login status"
+        } else {
+            raw
+        };
+        let fallback = format!("Failed to sync GitHub repos: {detail}");
         bail!(
-            "同步 GitHub 仓库失败：{}",
-            if detail.is_empty() {
-                "请检查网络连接和 gh 登录状态"
-            } else {
-                detail
-            }
+            "{}",
+            i18n_err::msg_with(
+                "github.syncFailed",
+                fallback,
+                &[("detail", serde_json::json!(detail))]
+            )
         );
     }
 
@@ -407,16 +456,18 @@ fn github_text(gh: &Path, endpoint: &str, raw: bool) -> Result<String> {
             return Ok(String::new());
         }
         if is_auth_error(&stdout, &stderr) {
-            bail!(GH_UNAUTH_MSG);
+            bail!("{}", gh_unauthed());
         }
-        let detail = stderr.trim();
+        let raw = stderr.trim();
+        let detail = if raw.is_empty() { "unknown error" } else { raw };
+        let fallback = format!("Failed to read README: {detail}");
         bail!(
-            "读取 README 失败：{}",
-            if detail.is_empty() {
-                "未知错误"
-            } else {
-                detail
-            }
+            "{}",
+            i18n_err::msg_with(
+                "github.readReadmeFailed",
+                fallback,
+                &[("detail", serde_json::json!(detail))]
+            )
         );
     }
     Ok(stdout)
@@ -424,7 +475,7 @@ fn github_text(gh: &Path, endpoint: &str, raw: bool) -> Result<String> {
 
 pub fn fetch_readme(nwo: &str) -> Result<String> {
     let (owner, repo) = validate_nwo(nwo)?;
-    let gh = git_inspector::find_gh().ok_or_else(|| anyhow!(GH_MISSING_MSG))?;
+    let gh = git_inspector::find_gh().ok_or_else(|| anyhow!(gh_missing()))?;
     let base = format!("repos/{owner}/{repo}/git");
     let tree = |sha: &str| -> Result<RepoTree> {
         let json = github_text(&gh, &format!("{base}/trees/{sha}"), false)?;
@@ -455,7 +506,7 @@ pub fn fetch_readme(nwo: &str) -> Result<String> {
     Ok(String::new())
 }
 
-pub fn build_brief(repo: &GithubRepoRecord, readme: &str) -> String {
+fn brief_text(repo: &GithubRepoRecord, readme: &str, locale: &str) -> String {
     let clipped = |s: &str, max: usize| s.chars().take(max).collect::<String>();
     let visibility = if repo.is_private { "private" } else { "public" };
     let parent = repo.parent_nwo.as_deref().unwrap_or("-");
@@ -465,33 +516,67 @@ pub fn build_brief(repo: &GithubRepoRecord, readme: &str) -> String {
     } else {
         repo.topics.join(", ")
     };
-    let local_state = if repo.local_project_ids.is_empty() {
-        "仅云端"
-    } else {
-        "已克隆本地"
-    };
     let readme = ai::redact(readme);
+    let zh = locale == "zh-CN";
+    let local_state = if repo.local_project_ids.is_empty() {
+        if zh { "仅云端" } else { "cloud only" }
+    } else if zh {
+        "已克隆本地"
+    } else {
+        "cloned locally"
+    };
     let readme = if readme.trim().is_empty() || ai::is_template_readme(&readme) {
-        "[README 缺失或为默认模板]"
+        if zh {
+            "[README 缺失或为默认模板]"
+        } else {
+            "[README missing or default template]"
+        }
     } else {
         &readme
     };
-    let summary = format!(
-        "GitHub 仓库 {}\n描述 {}\n语言 {} | Topics {} | 可见性 {} | Fork {} (Parent: {}) | 已归档 {} | 模板 {}\n最后推送时间戳 {} | 本地状态 {}\nREADME {}",
-        clipped(&repo.name_with_owner, 140),
-        clipped(&ai::redact(&repo.description), 400),
-        clipped(lang, 64),
-        clipped(&topics, 240),
-        visibility,
-        repo.is_fork,
-        clipped(parent, 140),
-        repo.is_archived,
-        repo.is_template,
-        repo.pushed_at,
-        local_state,
-        clipped(readme, 1500),
-    );
+    let summary = if zh {
+        format!(
+            "GitHub 仓库 {}\n描述 {}\n语言 {} | Topics {} | 可见性 {} | Fork {} (Parent: {}) | 已归档 {} | 模板 {}\n最后推送时间戳 {} | 本地状态 {}\nREADME {}",
+            clipped(&repo.name_with_owner, 140),
+            clipped(&ai::redact(&repo.description), 400),
+            clipped(lang, 64),
+            clipped(&topics, 240),
+            visibility,
+            repo.is_fork,
+            clipped(parent, 140),
+            repo.is_archived,
+            repo.is_template,
+            repo.pushed_at,
+            local_state,
+            clipped(readme, 1500),
+        )
+    } else {
+        format!(
+            "GitHub repo {}\nDescription {}\nLanguage {} | Topics {} | Visibility {} | Fork {} (Parent: {}) | Archived {} | Template {}\nLast push timestamp {} | Local state {}\nREADME {}",
+            clipped(&repo.name_with_owner, 140),
+            clipped(&ai::redact(&repo.description), 400),
+            clipped(lang, 64),
+            clipped(&topics, 240),
+            visibility,
+            repo.is_fork,
+            clipped(parent, 140),
+            repo.is_archived,
+            repo.is_template,
+            repo.pushed_at,
+            local_state,
+            clipped(readme, 1500),
+        )
+    };
     clipped(&ai::redact(&summary), 2800)
+}
+
+#[cfg(test)]
+pub fn build_brief(repo: &GithubRepoRecord, readme: &str) -> String {
+    brief_text(repo, readme, "zh-CN")
+}
+
+pub fn build_brief_for_locale(repo: &GithubRepoRecord, readme: &str, locale: &str) -> String {
+    brief_text(repo, readme, locale)
 }
 
 pub async fn analyze_repo(
@@ -499,31 +584,43 @@ pub async fn analyze_repo(
     key: Option<&str>,
     repo: &GithubRepoRecord,
     readme: &str,
+    locale: &str,
 ) -> Result<AiAssessment> {
-    let brief = build_brief(repo, readme);
-    let instruction = format!("{}\n{CLOUD_AI_INSTRUCTION}", ai::INSTRUCTION);
-    ai::request_and_parse(ai_cfg, key, &instruction, &brief).await
+    let brief = build_brief_for_locale(repo, readme, locale);
+    let instruction = format!("{}\n{}", ai::instruction(locale), cloud_instruction(locale));
+    ai::request_and_parse(ai_cfg, key, &instruction, &brief, locale).await
 }
 
 pub fn set_archived(nwo: &str, archived: bool) -> Result<()> {
     validate_nwo(nwo)?;
-    let gh = git_inspector::find_gh().ok_or_else(|| anyhow!(GH_MISSING_MSG))?;
+    let gh = git_inspector::find_gh().ok_or_else(|| anyhow!(gh_missing()))?;
     let sub = if archived { "archive" } else { "unarchive" };
     let (ok, stdout, stderr) =
         run_gh_raw(&gh, &["repo", sub, nwo, "--yes"], Duration::from_secs(20))?;
     if !ok {
         if is_auth_error(&stdout, &stderr) {
-            bail!(GH_UNAUTH_MSG);
+            bail!("{}", gh_unauthed());
         }
-        let detail = stderr.trim();
+        let raw = stderr.trim();
+        let detail = if raw.is_empty() {
+            "check gh permissions or network"
+        } else {
+            raw
+        };
+        let (code, fallback) = if archived {
+            (
+                "github.archiveFailed",
+                format!("Failed to archive repository: {detail}"),
+            )
+        } else {
+            (
+                "github.unarchiveFailed",
+                format!("Failed to unarchive repository: {detail}"),
+            )
+        };
         bail!(
-            "{}仓库失败：{}",
-            if archived { "归档" } else { "取消归档" },
-            if detail.is_empty() {
-                "请检查 gh 权限或网络"
-            } else {
-                detail
-            }
+            "{}",
+            i18n_err::msg_with(code, fallback, &[("detail", serde_json::json!(detail))])
         );
     }
     Ok(())
@@ -531,7 +628,7 @@ pub fn set_archived(nwo: &str, archived: bool) -> Result<()> {
 
 pub fn set_visibility(nwo: &str, is_private: bool) -> Result<()> {
     validate_nwo(nwo)?;
-    let gh = git_inspector::find_gh().ok_or_else(|| anyhow!(GH_MISSING_MSG))?;
+    let gh = git_inspector::find_gh().ok_or_else(|| anyhow!(gh_missing()))?;
     let vis = if is_private { "private" } else { "public" };
     let (ok, stdout, stderr) = run_gh_raw(
         &gh,
@@ -547,16 +644,22 @@ pub fn set_visibility(nwo: &str, is_private: bool) -> Result<()> {
     )?;
     if !ok {
         if is_auth_error(&stdout, &stderr) {
-            bail!(GH_UNAUTH_MSG);
+            bail!("{}", gh_unauthed());
         }
-        let detail = stderr.trim();
+        let raw = stderr.trim();
+        let detail = if raw.is_empty() {
+            "check gh permissions or network"
+        } else {
+            raw
+        };
+        let fallback = format!("Failed to change repository visibility: {detail}");
         bail!(
-            "切换仓库可见性失败：{}",
-            if detail.is_empty() {
-                "请检查 gh 权限或网络"
-            } else {
-                detail
-            }
+            "{}",
+            i18n_err::msg_with(
+                "github.visibilityFailed",
+                fallback,
+                &[("detail", serde_json::json!(detail))]
+            )
         );
     }
     Ok(())
@@ -576,23 +679,44 @@ pub fn resolve_clone_dest(
             .target_dir
             .join("archive")
             .join(chrono::Local::now().format("%Y").to_string()),
-        Category::Cleanup => bail!("不允许克隆到 cleanup 分类目录"),
+        Category::Cleanup => bail!(
+            "{}",
+            i18n_err::msg(
+                "github.cloneCleanupNotAllowed",
+                "Cloning into the cleanup category is not allowed"
+            )
+        ),
     };
     let dest = dir.join(repo_name);
     ensure!(
         dest.is_absolute() && !dest.components().any(|c| matches!(c, Component::ParentDir)),
-        "克隆目标路径无效"
+        "{}",
+        i18n_err::msg("github.invalidCloneDest", "Invalid clone destination path")
     );
     for ancestor in dest.ancestors() {
         match ancestor.symlink_metadata() {
-            Ok(m) => ensure!(!m.is_symlink(), "拒绝克隆到符号链接路径"),
+            Ok(m) => ensure!(
+                !m.is_symlink(),
+                "{}",
+                i18n_err::msg(
+                    "github.cloneSymlink",
+                    "Refusing to clone into a symlink path"
+                )
+            ),
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             Err(e) => return Err(e.into()),
         }
     }
     match dest.symlink_metadata() {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok((dir, dest)),
-        Ok(_) => bail!("目标目录已存在，拒绝覆盖：{}", dest.display()),
+        Ok(_) => bail!(
+            "{}",
+            i18n_err::msg_with(
+                "github.cloneDestExists",
+                format!("Target folder already exists; refusing to overwrite: {}", dest.display()),
+                &[("path", serde_json::json!(dest.display().to_string()))]
+            )
+        ),
         Err(e) => Err(e.into()),
     }
 }
@@ -600,9 +724,14 @@ pub fn resolve_clone_dest(
 pub fn clone_repo(store: &Store, nwo: &str, category: Category) -> Result<PathBuf> {
     let config = store.config()?;
     let (dir, dest) = resolve_clone_dest(&config, nwo, category)?;
-    let gh = git_inspector::find_gh().ok_or_else(|| anyhow!(GH_MISSING_MSG))?;
+    let gh = git_inspector::find_gh().ok_or_else(|| anyhow!(gh_missing()))?;
     fs::create_dir_all(&dir)?;
-    let dest_str = dest.to_str().context("目标路径包含无效 UTF-8")?;
+    let dest_str = dest.to_str().ok_or_else(|| {
+        anyhow::anyhow!(i18n_err::msg(
+            "github.invalidDestUtf8",
+            "Target path contains invalid UTF-8"
+        ))
+    })?;
     let (ok, stdout, stderr) = run_gh_raw(
         &gh,
         &["repo", "clone", nwo, dest_str],
@@ -610,16 +739,22 @@ pub fn clone_repo(store: &Store, nwo: &str, category: Category) -> Result<PathBu
     )?;
     if !ok {
         if is_auth_error(&stdout, &stderr) {
-            bail!(GH_UNAUTH_MSG);
+            bail!("{}", gh_unauthed());
         }
-        let detail = stderr.trim();
+        let raw = stderr.trim();
+        let detail = if raw.is_empty() {
+            "check the network connection or repo permissions"
+        } else {
+            raw
+        };
+        let fallback = format!("Failed to clone repository: {detail}");
         bail!(
-            "克隆仓库失败：{}",
-            if detail.is_empty() {
-                "请检查网络连接或仓库权限"
-            } else {
-                detail
-            }
+            "{}",
+            i18n_err::msg_with(
+                "github.cloneFailed",
+                fallback,
+                &[("detail", serde_json::json!(detail))]
+            )
         );
     }
     Ok(dest)
@@ -629,12 +764,31 @@ pub fn clone_repo(store: &Store, nwo: &str, category: Category) -> Result<PathBu
 
 pub fn validate_branch_name(branch: &str) -> Result<()> {
     let b = branch.trim();
-    ensure!(!b.is_empty() && b == branch, "分支名不能为空或包含首尾空白");
-    ensure!(b.len() <= 255, "分支名过长");
-    ensure!(!b.starts_with('-'), "分支名不能以 - 开头");
+    ensure!(
+        !b.is_empty() && b == branch,
+        "{}",
+        i18n_err::msg(
+            "github.branchEmpty",
+            "Branch name cannot be empty or have leading/trailing whitespace"
+        )
+    );
+    ensure!(
+        b.len() <= 255,
+        "{}",
+        i18n_err::msg("github.branchTooLong", "Branch name is too long")
+    );
+    ensure!(
+        !b.starts_with('-'),
+        "{}",
+        i18n_err::msg("github.branchLeadingDash", "Branch name cannot start with -")
+    );
     ensure!(
         !b.chars().any(|c| c.is_whitespace() || c.is_control()),
-        "分支名不能包含空白或控制字符"
+        "{}",
+        i18n_err::msg(
+            "github.branchWhitespace",
+            "Branch name cannot contain whitespace or control characters"
+        )
     );
     ensure!(
         !b.contains("..")
@@ -646,7 +800,12 @@ pub fn validate_branch_name(branch: &str) -> Result<()> {
             && !b
                 .chars()
                 .any(|c| matches!(c, '\\' | '~' | '^' | ':' | '?' | '*' | '[')),
-        "分支名包含非法字符：{b}"
+        "{}",
+        i18n_err::msg_with(
+            "github.branchInvalidChars",
+            format!("Branch name contains invalid characters: {b}"),
+            &[("branch", serde_json::json!(b))]
+        )
     );
     Ok(())
 }
@@ -684,15 +843,21 @@ fn run_git_raw(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| anyhow!("无法启动 git 命令：{e}"))?;
+        .map_err(|e| {
+            anyhow!(i18n_err::msg_with(
+                "git.spawnFailed",
+                format!("Failed to start git command: {e}"),
+                &[("error", serde_json::json!(e.to_string()))]
+            ))
+        })?;
     let mut out_pipe = child
         .stdout
         .take()
-        .ok_or_else(|| anyhow!("无法读取 git 标准输出"))?;
+        .ok_or_else(|| anyhow!(i18n_err::msg("git.readOutput", "Unable to read git stdout")))?;
     let mut err_pipe = child
         .stderr
         .take()
-        .ok_or_else(|| anyhow!("无法读取 git 错误输出"))?;
+        .ok_or_else(|| anyhow!(i18n_err::msg("git.readError", "Unable to read git stderr")))?;
     let out_reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = out_pipe.read_to_end(&mut bytes);
@@ -705,11 +870,23 @@ fn run_git_raw(
     });
     let Some(status) = child
         .wait_timeout(timeout)
-        .map_err(|e| anyhow!("执行 git 命令失败：{e}"))?
+        .map_err(|e| {
+            anyhow!(i18n_err::msg_with(
+                "git.execFailed",
+                format!("Failed to run git command: {e}"),
+                &[("error", serde_json::json!(e.to_string()))]
+            ))
+        })?
     else {
         let _ = child.kill();
         let _ = child.wait();
-        bail!("Git 命令执行超时，请检查网络连接或仓库状态后重试");
+        bail!(
+            "{}",
+            i18n_err::msg(
+                "git.timeout",
+                "Git command timed out; check the network connection or repo state and retry"
+            )
+        );
     };
     let stdout = out_reader.join().unwrap_or_default();
     let stderr = err_reader.join().unwrap_or_default();
@@ -719,20 +896,55 @@ fn run_git_raw(
 fn validate_local_repo_path(path: &Path) -> Result<()> {
     ensure!(
         path.is_absolute() && !path.components().any(|c| matches!(c, Component::ParentDir)),
-        "本地项目路径无效"
+        "{}",
+        i18n_err::msg("github.invalidLocalPath", "Invalid local project path")
     );
     let meta = path
         .symlink_metadata()
-        .context("本地项目目录不存在，请重新扫描磁盘")?;
-    ensure!(!meta.is_symlink(), "拒绝操作符号链接目录");
-    ensure!(meta.is_dir(), "本地项目路径不是目录");
-    let canonical = path.canonicalize().context("无法解析本地项目路径")?;
-    ensure!(canonical == path, "本地项目路径已发生变化，请重新扫描磁盘");
-    let git_meta = path
-        .join(".git")
-        .symlink_metadata()
-        .context("该目录不是有效的 Git 仓库（缺少 .git）")?;
-    ensure!(!git_meta.is_symlink(), "拒绝操作 .git 符号链接仓库");
+        .map_err(|_| {
+            anyhow::anyhow!(i18n_err::msg(
+                "github.localMissing",
+                "Local project folder is missing; rescan the disk"
+            ))
+        })?;
+    ensure!(
+        !meta.is_symlink(),
+        "{}",
+        i18n_err::msg("github.localSymlink", "Refusing to operate on a symlink folder")
+    );
+    ensure!(
+        meta.is_dir(),
+        "{}",
+        i18n_err::msg("github.localNotDir", "Local project path is not a folder")
+    );
+    let canonical = path.canonicalize().map_err(|_| {
+        anyhow::anyhow!(i18n_err::msg(
+            "github.localCanonicalizeFailed",
+            "Unable to resolve local project path"
+        ))
+    })?;
+    ensure!(
+        canonical == path,
+        "{}",
+        i18n_err::msg(
+            "github.localChanged",
+            "Local project path changed; rescan the disk"
+        )
+    );
+    let git_meta = path.join(".git").symlink_metadata().map_err(|_| {
+        anyhow::anyhow!(i18n_err::msg(
+            "github.notGitRepo",
+            "This folder is not a valid Git repository (missing .git)"
+        ))
+    })?;
+    ensure!(
+        !git_meta.is_symlink(),
+        "{}",
+        i18n_err::msg(
+            "github.gitSymlink",
+            "Refusing to operate on a .git symlink repository"
+        )
+    );
     Ok(())
 }
 
@@ -839,13 +1051,19 @@ fn inspect_sync_diff_inner(
             } else {
                 detail
             };
+            let detail = if detail.is_empty() {
+                "check the network connection or Git credentials"
+            } else {
+                detail
+            };
+            let fallback = format!("Failed to check remote: {detail}");
             bail!(
-                "检查远端失败：{}",
-                if detail.is_empty() {
-                    "请检查网络连接或 Git 凭证"
-                } else {
-                    detail
-                }
+                "{}",
+                i18n_err::msg_with(
+                    "github.fetchFailed",
+                    fallback,
+                    &[("detail", serde_json::json!(detail))]
+                )
             );
         }
     }
@@ -994,14 +1212,14 @@ fn inspect_sync_diff_inner(
     let (status, summary, can_push, push_blocked_reason) = if branch.is_none() {
         (
             SyncStatus::DetachedHead,
-            "当前处于游离 HEAD 状态，无法直接推送，请先切换到具体分支".to_owned(),
+            "Detached HEAD; switch to a branch before pushing".to_owned(),
             false,
-            Some("游离 HEAD 状态不支持推送，请先切换到具体分支".to_owned()),
+            Some("Detached HEAD cannot be pushed; switch to a branch first".to_owned()),
         )
     } else if let Err(err) = validate_branch_name(branch.as_deref().unwrap_or_default()) {
         (
             SyncStatus::Error,
-            format!("当前分支名非法，无法安全推送：{err}"),
+            format!("Invalid branch name; cannot push safely: {err}"),
             false,
             Some(err.to_string()),
         )
@@ -1011,38 +1229,38 @@ fn inspect_sync_diff_inner(
             (
                 SyncStatus::Diverged,
                 format!(
-                    "本地与云端已分叉（领先 {ahead_count} / 落后 {behind_count} 个提交），请先在终端合并或变基"
+                    "Local and cloud have diverged ({ahead_count} ahead / {behind_count} behind). Merge or rebase in the terminal first."
                 ),
                 false,
-                Some("本地与云端已分叉，已阻断推送；请先在终端执行 git pull --rebase 或合并".to_owned()),
+                Some(
+                    "Local and cloud have diverged; push blocked. Run git pull --rebase or merge in the terminal first."
+                        .to_owned(),
+                ),
             )
         } else if behind_count > 0 && ahead_count == 0 {
             (
                 SyncStatus::Behind,
-                format!("本地落后云端 {behind_count} 个提交，建议先拉取更新"),
+                format!("Local is {behind_count} commits behind cloud; pull first."),
                 false,
-                Some(
-                    "本地落后于云端，已阻断推送；请先在终端执行 git pull --rebase 或合并"
-                        .to_owned(),
-                ),
+                Some("Local is behind cloud; push blocked. Pull or rebase first.".to_owned()),
             )
         } else if ahead_count > 0 && behind_count == 0 {
             let mut msg = if upstream.is_some() {
-                format!("本地 {b} 领先云端 {ahead_count} 个提交，可直接推送")
+                format!("Local {b} is {ahead_count} commits ahead of cloud and ready to push")
             } else {
                 format!(
-                    "本地分支 {b} 尚未推送到云端（共 {ahead_count} 个提交），推送时将自动建立上游追踪"
+                    "Local branch {b} is not on cloud yet ({ahead_count} commits); pushing will set upstream tracking"
                 )
             };
             if worktree_changes > 0 {
-                msg.push_str(&format!("；工作区另有 {worktree_changes} 处未提交改动"));
+                msg.push_str(&format!(" · {worktree_changes} uncommitted changes in the worktree"));
             }
             if repo.is_archived {
                 (
                     SyncStatus::Ahead,
                     msg,
                     false,
-                    Some("该仓库在 GitHub 上已归档为只读，无法推送，请先取消归档".to_owned()),
+                    Some("This repo is archived (read-only) on GitHub; unarchive it before pushing.".to_owned()),
                 )
             } else {
                 (SyncStatus::Ahead, msg, true, None)
@@ -1051,21 +1269,21 @@ fn inspect_sync_diff_inner(
             if !has_commits {
                 (
                     SyncStatus::NoUpstream,
-                    format!("当前分支 {b} 尚无任何提交记录"),
+                    format!("Current branch {b} has no commits yet"),
                     false,
-                    Some("当前仓库没有已提交的 commit，无法推送".to_owned()),
+                    Some("This repo has no committed changes to push.".to_owned()),
                 )
             } else if repo.is_archived {
                 (
                     SyncStatus::NoUpstream,
-                    format!("当前分支 {b} 尚未关联上游追踪分支"),
+                    format!("Current branch {b} has no upstream tracking branch"),
                     false,
-                    Some("该仓库在 GitHub 上已归档为只读，无法推送，请先取消归档".to_owned()),
+                    Some("This repo is archived (read-only) on GitHub; unarchive it before pushing.".to_owned()),
                 )
             } else {
                 (
                     SyncStatus::NoUpstream,
-                    format!("当前分支 {b} 尚未关联上游追踪分支"),
+                    format!("Current branch {b} has no upstream tracking branch"),
                     true,
                     None,
                 )
@@ -1076,23 +1294,25 @@ fn inspect_sync_diff_inner(
         {
             (
                 SyncStatus::RemoteNewer,
-                "云端最后推送晚于本地最新提交，建议先点「检查远端」确认是否有新提交".to_owned(),
+                "Cloud was pushed after the latest local commit. Click “Check remote” to confirm new commits.".to_owned(),
                 false,
-                Some("云端可能已有新提交，请先点击「检查远端」确认后再操作".to_owned()),
+                Some("Cloud may have newer commits. Click “Check remote” first.".to_owned()),
             )
         } else if worktree_changes > 0 {
             (
                 SyncStatus::DirtyOnly,
-                format!("已提交代码与云端一致，但工作区有 {worktree_changes} 处未提交改动（请先 commit 再推送）"),
+                format!(
+                    "Committed code matches cloud, but the worktree has {worktree_changes} uncommitted changes (commit before pushing)"
+                ),
                 false,
-                Some("当前没有新的已提交 commit；请先在 IDE 或终端提交工作区改动后再推送".to_owned()),
+                Some("No new committed changes; commit worktree changes in your IDE or terminal before pushing.".to_owned()),
             )
         } else {
             (
                 SyncStatus::Synced,
-                format!("本地 {b} 与云端完全同步，工作区干净"),
+                format!("Local {b} is fully in sync with cloud and the worktree is clean"),
                 false,
-                Some("已是最新，无需推送".to_owned()),
+                Some("Already up to date; nothing to push.".to_owned()),
             )
         }
     };
@@ -1150,22 +1370,32 @@ pub fn push_repo_at(
     let diff = inspect_sync_diff_at(repo, project_id, project_name, project_path, false)?;
     ensure!(
         !diff.is_archived,
-        "该仓库在 GitHub 上已归档为只读，请先取消归档"
+        "{}",
+        i18n_err::msg(
+            "github.repoArchived",
+            "This repo is archived (read-only) on GitHub; unarchive it before pushing"
+        )
     );
     ensure!(
         diff.behind_count == 0,
-        "本地落后于云端，已阻断推送；请先在终端执行 git pull --rebase 或合并"
+        "{}",
+        i18n_err::msg(
+            "github.pushBehind",
+            "Local is behind cloud; push blocked. Pull or rebase first"
+        )
     );
     ensure!(
         diff.can_push,
         "{}",
         diff.push_blocked_reason
-            .unwrap_or_else(|| "当前状态不允许推送".to_owned())
+            .unwrap_or_else(|| i18n_err::msg("github.pushNotAllowed", "Push is not allowed in the current state"))
     );
-    let branch = diff
-        .branch
-        .as_deref()
-        .context("当前处于游离 HEAD 状态，无法推送")?;
+    let branch = diff.branch.as_deref().ok_or_else(|| {
+        anyhow::anyhow!(i18n_err::msg(
+            "github.detachedHead",
+            "Detached HEAD cannot be pushed; switch to a branch first"
+        ))
+    })?;
     validate_branch_name(branch)?;
 
     let push_args: Vec<&str> = if diff.upstream.is_some() {
@@ -1180,13 +1410,19 @@ pub fn push_repo_at(
         .trim()
         .to_owned();
     if !ok {
+        let detail = if output.is_empty() {
+            "check the network connection or Git credentials".to_owned()
+        } else {
+            output
+        };
+        let fallback = format!("Failed to push to cloud: {detail}");
         bail!(
-            "推送到云端失败：{}",
-            if output.is_empty() {
-                "请检查网络连接或 Git 凭证"
-            } else {
-                &output
-            }
+            "{}",
+            i18n_err::msg_with(
+                "github.pushFailed",
+                fallback,
+                &[("detail", serde_json::json!(detail))]
+            )
         );
     }
 
@@ -1207,16 +1443,30 @@ fn load_repo_and_project(
         .repos
         .iter()
         .position(|r| r.id == repo_id)
-        .context("仓库不在缓存中，请先同步 GitHub")?;
+        .ok_or_else(|| {
+            anyhow::anyhow!(i18n_err::msg(
+                "cmd.repoNotInCacheSync",
+                "Repository is not in the cache; sync GitHub first"
+            ))
+        })?;
     let proj_idx = report
         .projects
         .iter()
         .position(|p| p.id == project_id)
-        .context("本地项目不在缓存中，请重新扫描磁盘")?;
+        .ok_or_else(|| {
+            anyhow::anyhow!(i18n_err::msg(
+                "github.localProjectNotInCache",
+                "Local project is not in the cache; rescan the disk"
+            ))
+        })?;
     let owners = effective_owners(&cfg.my_git_owners, &inv.login);
     ensure!(
         verify_project_matches_repo(&inv.repos[repo_idx], &report.projects[proj_idx], &owners),
-        "该本地项目的远程地址与目标 GitHub 仓库不匹配"
+        "{}",
+        i18n_err::msg(
+            "github.remoteMismatch",
+            "This local project's remote does not match the target GitHub repository"
+        )
     );
     Ok((inv, report, cfg, repo_idx, proj_idx))
 }
@@ -1375,11 +1625,11 @@ pub fn parse_gh_scopes(raw: &str) -> Vec<String> {
 }
 
 pub fn check_delete_repo_scope() -> Result<bool> {
-    let gh = git_inspector::find_gh().ok_or_else(|| anyhow!(GH_MISSING_MSG))?;
+    let gh = git_inspector::find_gh().ok_or_else(|| anyhow!(gh_missing()))?;
     let (ok, stdout, stderr) = run_gh_raw(&gh, &["auth", "status"], Duration::from_secs(10))?;
     let combined = format!("{stdout}\n{stderr}");
     if !ok && is_auth_error(&stdout, &stderr) {
-        bail!(GH_UNAUTH_MSG);
+        bail!("{}", gh_unauthed());
     }
     let scopes = parse_gh_scopes(&combined);
     Ok(scopes.iter().any(|s| s == "delete_repo"))
@@ -1393,14 +1643,23 @@ pub fn validate_delete_confirmation(
     let (owner, _name) = validate_nwo(&repo.name_with_owner)?;
     ensure!(
         confirm_nwo.trim() == repo.name_with_owner,
-        "确认仓库名不匹配，请精确输入 {}",
-        repo.name_with_owner
+        "{}",
+        i18n_err::msg_with(
+            "github.deleteNameMismatch",
+            format!("Confirmation repo name does not match; type exactly {}", repo.name_with_owner),
+            &[("name", serde_json::json!(repo.name_with_owner))]
+        )
     );
     let login = login.trim();
     if !login.is_empty() {
         ensure!(
             owner.eq_ignore_ascii_case(login),
-            "仅允许删除当前登录账号（@{login}）名下的仓库"
+            "{}",
+            i18n_err::msg_with(
+                "github.deleteOwnerMismatch",
+                format!("Only repositories owned by the logged-in account (@{login}) can be deleted"),
+                &[("login", serde_json::json!(login))]
+            )
         );
     }
     Ok(())
@@ -1421,7 +1680,12 @@ pub fn delete_repo(store: &Store, repo_id: &str, confirm_nwo: &str) -> Result<Ac
         .repos
         .iter()
         .position(|r| r.id == repo_id)
-        .context("仓库不在缓存中，请先同步 GitHub")?;
+        .ok_or_else(|| {
+            anyhow::anyhow!(i18n_err::msg(
+                "cmd.repoNotInCacheSync",
+                "Repository is not in the cache; sync GitHub first"
+            ))
+        })?;
     let repo = inv.repos[idx].clone();
     validate_delete_confirmation(&repo, confirm_nwo, &inv.login)?;
 
@@ -1437,12 +1701,12 @@ pub fn delete_repo(store: &Store, repo_id: &str, confirm_nwo: &str) -> Result<Ac
                 freed_bytes: 0,
                 status: Status::Failed,
                 undoable: false,
-                error: Some(GH_MISSING_MSG.to_owned()),
+                error: Some(gh_missing()),
                 undo_of: None,
                 identity: Some(repo.name_with_owner.clone()),
             };
             let _ = store.append(&log);
-            bail!(GH_MISSING_MSG);
+            bail!("{}", gh_missing());
         }
     };
 
@@ -1473,24 +1737,25 @@ pub fn delete_repo(store: &Store, repo_id: &str, confirm_nwo: &str) -> Result<Ac
         }
         Ok((false, stdout, stderr)) => {
             let msg = if is_missing_delete_scope_error(&stdout, &stderr) {
-                "缺少 delete_repo 权限，请先在终端运行：gh auth refresh -h github.com -s delete_repo"
-                    .to_owned()
+                i18n_err::msg(
+                    "github.missingDeleteScope",
+                    "Missing delete_repo permission; run in a terminal first: gh auth refresh -h github.com -s delete_repo",
+                )
             } else if is_auth_error(&stdout, &stderr) {
-                GH_UNAUTH_MSG.to_owned()
+                gh_unauthed()
             } else {
-                let detail = stderr.trim();
-                let detail = if detail.is_empty() {
-                    stdout.trim()
+                let raw = stderr.trim();
+                let raw = if raw.is_empty() { stdout.trim() } else { raw };
+                let detail = if raw.is_empty() {
+                    "check gh permissions or network"
                 } else {
-                    detail
+                    raw
                 };
-                format!(
-                    "删除云端仓库失败：{}",
-                    if detail.is_empty() {
-                        "请检查 gh 权限或网络"
-                    } else {
-                        detail
-                    }
+                let fallback = format!("Failed to delete cloud repository: {detail}");
+                i18n_err::msg_with(
+                    "github.deleteFailed",
+                    fallback,
+                    &[("detail", serde_json::json!(detail))],
                 )
             };
             let log = ActionLogEntry {

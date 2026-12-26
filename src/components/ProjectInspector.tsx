@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, type CSSProperties } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   AppWindow,
   BrushCleaning,
@@ -43,6 +44,7 @@ import {
   ideLinkStatus,
   origins,
   plan,
+  pushBlockedReason,
   quickSyncBadge,
   risks,
   sum,
@@ -54,6 +56,7 @@ import { GitHubPushDialog } from './GitHubPushDialog'
 import { Select } from './Select'
 
 export function Summary({ items, title }: { items: ProjectRecord[]; title: string }) {
+  const { t } = useTranslation()
   const total = sum(items, (p) => p.totalBytes),
     artifact = sum(items, (p) => p.artifactBytes)
   return (
@@ -61,17 +64,17 @@ export function Summary({ items, title }: { items: ProjectRecord[]; title: strin
       <article className="folder-summary">
         <FolderOpen />
         <h2>{title}</h2>
-        <small>{items.length} 个项目</small>
+        <small>{t('common:summary.projectsCount', { count: items.length })}</small>
         <div className="ratio">
           <i style={{ width: ((total - artifact) * 100) / (total || 1) + '%' }} />
         </div>
         <dl>
           {entries({
-            总大小: bytes(total),
-            源码: bytes(total - artifact),
-            可释放: bytes(artifact),
-            已标星: items.filter((p) => p.meta.rating).length,
-            风险项目: items.filter((p) => p.riskFlags.length).length,
+            [t('common:summary.totalSize')]: bytes(total),
+            [t('common:summary.source')]: bytes(total - artifact),
+            [t('common:summary.reclaimable')]: bytes(artifact),
+            [t('common:summary.starred')]: items.filter((p) => p.meta.rating).length,
+            [t('common:summary.risky')]: items.filter((p) => p.riskFlags.length).length,
           }).map(([key, v]) => (
             <div key={key}>
               <dt>{key}</dt>
@@ -81,15 +84,15 @@ export function Summary({ items, title }: { items: ProjectRecord[]; title: strin
         </dl>
       </article>
       <article className="keys">
-        <h3>浏览快捷键</h3>
+        <h3>{t('common:summary.keysTitle')}</h3>
         {entries({
-          快速预览: 'Space',
-          切换项目: '← ↑ ↓ →',
-          设置星级: '0 – 5',
-          搜索项目: '⌘ F',
-          切换检查器: '⌘ I',
-          多选: '⌘ 点击',
-          连续选择: '⇧ 点击',
+          [t('common:summary.preview')]: 'Space',
+          [t('common:summary.switchProject')]: '← ↑ ↓ →',
+          [t('common:summary.setRating')]: '0 – 5',
+          [t('common:summary.search')]: '⌘ F',
+          [t('common:summary.toggleInspector')]: '⌘ I',
+          [t('common:summary.multiSelect')]: '⌘ Click',
+          [t('common:summary.rangeSelect')]: '⇧ Click',
         }).map(([label, key]) => (
           <div key={label} className="row spread">
             <span>{label}</span>
@@ -98,7 +101,7 @@ export function Summary({ items, title }: { items: ProjectRecord[]; title: strin
         ))}
       </article>
       <article>
-        <small>拖到左侧分类或标签即可整理，不会移动文件。</small>
+        <small>{t('common:summary.dragHint')}</small>
       </article>
     </section>
   )
@@ -113,6 +116,7 @@ export function MultiInspector({
   onRemove: (id: string) => void
   onClear: () => void
 }) {
+  const { t } = useTranslation()
   const { busy, edit, enqueue, cleanNow, analyze, exportBriefs, tagCounts, notify } = useWorkspace()
   const [expandedList, setExpandedList] = useState(false)
   const [destination, setDestination] = useState<Category>('archive')
@@ -149,10 +153,10 @@ export function MultiInspector({
     const val = raw.trim()
     if (!val) return
     if ([...val].length > 32) {
-      notify({ text: '每个标签最多 32 字', bad: true })
+      notify({ text: t('inspector:multi.tagTooLong'), bad: true })
       return
     }
-    void edit(ids, { addTags: [val] }, `已为 ${ids.length} 个项目添加标签 #${val}`, true)
+    void edit(ids, { addTags: [val] }, t('inspector:multi.tagsAdded', { count: ids.length, tag: val }), true)
     setTag('')
   }
 
@@ -166,28 +170,30 @@ export function MultiInspector({
             </span>
             <div className="grow hero-title">
               <div className="row spread">
-                <h2>已选 {items.length} 个项目</h2>
+                <h2>{t('inspector:multi.selected', { count: items.length })}</h2>
                 <button className="link" onClick={onClear}>
-                  取消全选
+                  {t('inspector:multi.cancelSelection')}
                 </button>
               </div>
               <small>
-                共 {bytes(totalBytes)}
-                {artifactBytes > 0 ? ` · 可释放 ${bytes(artifactBytes)}` : ''}
+                {t('inspector:multi.totalBytes', { size: bytes(totalBytes) })}
+                {artifactBytes > 0
+                  ? t('inspector:multi.reclaimableWithSize', { size: bytes(artifactBytes) })
+                  : ''}
               </small>
             </div>
           </div>
           <div className="size-strip">
             <div className="size-cell">
-              <small>总大小</small>
+              <small>{t('inspector:multi.totalSize')}</small>
               <strong>{bytes(totalBytes)}</strong>
             </div>
             <div className="size-cell">
-              <small>源码</small>
+              <small>{t('inspector:multi.source')}</small>
               <strong>{bytes(sourceBytes)}</strong>
             </div>
             <div className="size-cell">
-              <small>可释放</small>
+              <small>{t('inspector:multi.reclaimable')}</small>
               <strong className={artifactBytes > 0 ? 'green' : 'muted'}>
                 {bytes(artifactBytes)}
               </strong>
@@ -205,8 +211,8 @@ export function MultiInspector({
                 <small>{bytes(p.totalBytes)}</small>
                 <button
                   className="icon"
-                  aria-label={'移出已选 ' + p.name}
-                  title="从本次选择中移除"
+                  aria-label={t('inspector:multi.removeSelected', { name: p.name })}
+                  title={t('inspector:multi.removeTitle')}
                   onClick={() => onRemove(p.id)}
                 >
                   <X />
@@ -215,7 +221,9 @@ export function MultiInspector({
             ))}
             {items.length > 6 && (
               <button className="link multi-more" onClick={() => setExpandedList((v) => !v)}>
-                {expandedList ? '收起列表' : `展开其余 ${items.length - 6} 个项目`}
+                {expandedList
+                  ? t('inspector:multi.collapseList')
+                  : t('inspector:multi.expandRest', { count: items.length - 6 })}
               </button>
             )}
           </div>
@@ -233,7 +241,7 @@ export function MultiInspector({
                 ))}
                 {ideLinkedCount > 0 && (
                   <span className={'tag ' + (activeAgentCount > 0 ? 'red' : 'amber')}>
-                    关联 IDE ×{ideLinkedCount}
+                    {t('inspector:multi.riskIde', { count: ideLinkedCount })}
                   </span>
                 )}
               </div>
@@ -247,12 +255,17 @@ export function MultiInspector({
               {[1, 2, 3, 4, 5].map((n) => (
                 <button
                   key={n}
-                  title={`全部评为 ${n} 星`}
-                  aria-label={`全部评为 ${n} 星`}
+                  title={t('inspector:multi.rateAll', { count: n })}
+                  aria-label={t('inspector:multi.rateAll', { count: n })}
                   className={hoverStar && n <= hoverStar ? 'lit' : ''}
                   onMouseEnter={() => setHoverStar(n)}
                   onClick={() =>
-                    void edit(ids, { rating: n }, `已将 ${ids.length} 个项目评为 ${n} 星`, true)
+                    void edit(
+                      ids,
+                      { rating: n },
+                      t('inspector:multi.ratedAll', { count: ids.length, stars: n }),
+                      true,
+                    )
                   }
                 >
                   <Star fill={hoverStar && n <= hoverStar ? 'currentColor' : 'none'} />
@@ -261,20 +274,25 @@ export function MultiInspector({
               <button
                 className="link multi-clear-star"
                 onClick={() =>
-                  void edit(ids, { rating: 0 }, `已清除 ${ids.length} 个项目的评分`, true)
+                  void edit(
+                    ids,
+                    { rating: 0 },
+                    t('inspector:multi.clearedRatings', { count: ids.length }),
+                    true,
+                  )
                 }
               >
-                清除
+                {t('inspector:multi.clear')}
               </button>
             </div>
             <Select
               className="editor-cat"
-              ariaLabel="批量修改分类"
+              ariaLabel={t('inspector:multi.batchClassify')}
               value=""
-              displayLabel="批量改分类…"
+              displayLabel={t('inspector:multi.batchClassify')}
               actionMode
               align="end"
-              options={folders.map(([key, label]) => ({
+              options={folders().map(([key, label]) => ({
                 value: key,
                 label,
                 dotColor: colors[key],
@@ -284,7 +302,10 @@ export function MultiInspector({
                 void edit(
                   ids,
                   { category },
-                  `已将 ${ids.length} 个项目归类为 ${categories[category]}（未移动物理文件）`,
+                  t('inspector:multi.classified', {
+                    count: ids.length,
+                    label: categories[category],
+                  }),
                   true,
                 )
               }}
@@ -292,8 +313,8 @@ export function MultiInspector({
           </div>
           <div className="tag-editor row wrap">
             <input
-              placeholder="批量追加标签，Enter 确认"
-              aria-label="批量追加标签"
+              placeholder={t('inspector:multi.addTagPlaceholder')}
+              aria-label={t('inspector:multi.addTagAria')}
               value={tag}
               onChange={(e) => setTag(e.target.value)}
               onKeyDown={(e) => {
@@ -306,10 +327,10 @@ export function MultiInspector({
           </div>
           {!!suggested.length && (
             <div className="suggest row wrap">
-              <small>常用</small>
-              {suggested.map((t) => (
-                <button key={t.tag} title={t.tag} onClick={() => addTag(t.tag)}>
-                  + {t.tag}
+              <small>{t('inspector:multi.common')}</small>
+              {suggested.map((suggestion) => (
+                <button key={suggestion.tag} title={suggestion.tag} onClick={() => addTag(suggestion.tag)}>
+                  + {suggestion.tag}
                 </button>
               ))}
             </div>
@@ -317,21 +338,21 @@ export function MultiInspector({
           <div className="multi-quick-row">
             <button disabled={!!busy} onClick={() => analyze(items)}>
               <Sparkles />
-              <span>AI 分析 ({items.length})</span>
+              <span>{t('inspector:multi.aiAnalyzeCount', { count: items.length })}</span>
             </button>
             <button disabled={!!busy} onClick={() => exportBriefs(ids)}>
               <Download />
-              <span>导出摘要</span>
+              <span>{t('inspector:multi.exportBriefs')}</span>
             </button>
           </div>
         </article>
       </section>
 
-      <footer className="inspector-dock" aria-label="批量处置栏">
+      <footer className="inspector-dock" aria-label={t('inspector:multi.dockLabel')}>
         <div className="dock-row">
           <Select
             className="dock-select"
-            ariaLabel="批量移动目标分类"
+            ariaLabel={t('inspector:multi.dockSelectAria')}
             value={destination}
             options={entries(categories)
               .filter(([k]) => !['none', 'cleanup'].includes(k))
@@ -341,11 +362,11 @@ export function MultiInspector({
           <button
             className="primary grow dock-move"
             disabled={!!busy}
-            title={`将已选 ${items.length} 个项目加入移动归档队列`}
+            title={t('inspector:multi.moveQueuedTitle', { count: items.length })}
             onClick={() => enqueue(items.map((p) => plan(p, 'move_project', destination)), true)}
           >
             <FolderInput />
-            <span>批量归档 ({items.length})</span>
+            <span>{t('inspector:multi.bulkArchiveCount', { count: items.length })}</span>
           </button>
         </div>
         <div className="dock-row">
@@ -354,22 +375,29 @@ export function MultiInspector({
             disabled={!cleanable.length || !!busy}
             title={
               cleanable.length
-                ? `立即清理 ${cleanable.length} 个项目的构建产物（预计释放 ${bytes(artifactBytes)}）`
-                : '已选项目没有可清理产物'
+                ? t('inspector:multi.cleanTitle', {
+                    count: cleanable.length,
+                    size: bytes(artifactBytes),
+                  })
+                : t('inspector:multi.cleanEmptyTitle')
             }
             onClick={() => cleanNow(cleanable.map((p) => ({ project: p })), false)}
           >
             <BrushCleaning />
-            <span>{cleanable.length ? `批量瘦身 · ${bytes(artifactBytes)}` : '批量瘦身'}</span>
+            <span>
+              {cleanable.length
+                ? t('inspector:multi.bulkCleanSize', { size: bytes(artifactBytes) })
+                : t('inspector:multi.bulkClean')}
+            </span>
           </button>
           <button
             className="dock-trash"
             disabled={!!busy}
-            title={`将已选 ${items.length} 个项目移入废纸篓（弹出确认窗口）`}
+            title={t('inspector:multi.trashTitle', { count: items.length })}
             onClick={() => enqueue(items.map((p) => plan(p, 'trash_project')), true)}
           >
             <Trash2 />
-            <span>移废纸篓 ({items.length})</span>
+            <span>{t('inspector:multi.trashCount', { count: items.length })}</span>
           </button>
         </div>
       </footer>
@@ -378,6 +406,7 @@ export function MultiInspector({
 }
 
 export function MetaEditor({ p }: { p: ProjectRecord }) {
+  const { t } = useTranslation()
   const { edit, tagCounts, notify } = useWorkspace()
   const [tag, setTag] = useState('')
   const [note, setNote] = useState(p.meta.note)
@@ -390,28 +419,28 @@ export function MetaEditor({ p }: { p: ProjectRecord }) {
   }, [p.meta.note])
   const suggested = tagCounts
     .filter(
-      (t) => !p.meta.tags.includes(t.tag) && t.tag.toLowerCase().includes(tag.trim().toLowerCase()),
+      (item) => !p.meta.tags.includes(item.tag) && item.tag.toLowerCase().includes(tag.trim().toLowerCase()),
     )
     .slice(0, 4)
-  function add(t: string) {
-    const val = t.trim()
+  function add(value: string) {
+    const val = value.trim()
     if (!val) return
     if ([...val].length > 32 || p.meta.tags.length >= 30) {
-      notify({ text: '每个项目最多 30 个标签，每个标签最多 32 字', bad: true })
+      notify({ text: t('inspector:meta.tagsLimit'), bad: true })
       return
     }
-    void edit([p.id], { addTags: [val] }, '标签已保存')
+    void edit([p.id], { addTags: [val] }, t('inspector:meta.tagsSaved'))
     setTag('')
   }
   function commit() {
     if (note === saved.current) return
     if ([...note].length > 4000) {
-      setStatus('备注最多 4000 个字符')
+      setStatus(t('inspector:meta.noteTooLong'))
       return
     }
-    setStatus('正在保存…')
-    edit([p.id], { note }, '备注已保存').then(
-      () => setStatus('已保存'),
+    setStatus(t('inspector:meta.saving'))
+    edit([p.id], { note }, t('inspector:meta.noteSaved')).then(
+      () => setStatus(t('inspector:meta.saved')),
       (e) => setStatus(String(e)),
     )
   }
@@ -424,12 +453,22 @@ export function MetaEditor({ p }: { p: ProjectRecord }) {
             return (
               <button
                 key={n}
-                title={n === p.meta.rating ? '清除评分' : n + ' 星'}
-                aria-label={n + ' 星'}
+                title={
+                  n === p.meta.rating
+                    ? t('inspector:meta.ratingCleared')
+                    : t('inspector:meta.starCount', { count: n })
+                }
+                aria-label={t('inspector:meta.starCount', { count: n })}
                 aria-pressed={p.meta.rating >= n}
                 className={lit ? 'lit' : ''}
                 onMouseEnter={() => setHoverStar(n)}
-                onClick={() => edit([p.id], { rating: n === p.meta.rating ? 0 : n }, '评分已保存')}
+                onClick={() =>
+                  edit(
+                    [p.id],
+                    { rating: n === p.meta.rating ? 0 : n },
+                    t('inspector:meta.ratingSaved'),
+                  )
+                }
               >
                 <Star fill={lit ? 'currentColor' : 'none'} />
               </button>
@@ -438,34 +477,34 @@ export function MetaEditor({ p }: { p: ProjectRecord }) {
         </div>
         <Select
           className="editor-cat"
-          ariaLabel="手动分类"
+          ariaLabel={t('inspector:meta.manualClassify')}
           value={p.ai?.category || ''}
-          placeholder="未分类"
+          placeholder={t('inspector:meta.unclassified')}
           align="end"
-          options={folders.map(([key, label]) => ({
+          options={folders().map(([key, label]) => ({
             value: key,
             label,
             dotColor: colors[key],
           }))}
           onChange={(v) =>
-            edit([p.id], { category: v as Category }, '分类已保存，未移动文件')
+            edit([p.id], { category: v as Category }, t('inspector:meta.categorySaved'))
           }
         />
       </div>
       <div className="tag-editor row wrap">
-        {p.meta.tags.map((t) => (
+        {p.meta.tags.map((item) => (
           <button
-            key={t}
-            aria-label={'删除标签 ' + t}
-            onClick={() => edit([p.id], { removeTags: [t] }, '已移除标签')}
+            key={item}
+            aria-label={t('inspector:meta.removeTag', { tag: item })}
+            onClick={() => edit([p.id], { removeTags: [item] }, t('inspector:meta.tagRemoved'))}
           >
-            #{t}
+            #{item}
             <X />
           </button>
         ))}
         <input
-          placeholder="添加标签，Enter 确认"
-          aria-label="添加标签"
+          placeholder={t('inspector:meta.addTagPlaceholder')}
+          aria-label={t('inspector:meta.addTagAria')}
           value={tag}
           onChange={(e) => setTag(e.target.value)}
           onKeyDown={(e) => {
@@ -474,40 +513,46 @@ export function MetaEditor({ p }: { p: ProjectRecord }) {
               add(tag)
             } else if (e.key === 'Backspace' && !tag && p.meta.tags.length) {
               const last = p.meta.tags[p.meta.tags.length - 1]
-              void edit([p.id], { removeTags: [last] }, '已移除标签 #' + last)
+              void edit(
+                [p.id],
+                { removeTags: [last] },
+                t('inspector:meta.tagRemovedNamed', { tag: last }),
+              )
             }
           }}
         />
       </div>
       {!!suggested.length && (
         <div className="suggest row wrap">
-          <small>常用</small>
-          {suggested.map((t) => (
-            <button key={t.tag} title={t.tag} onClick={() => add(t.tag)}>
-              + {t.tag}
+          <small>{t('inspector:meta.common')}</small>
+          {suggested.map((item) => (
+            <button key={item.tag} title={item.tag} onClick={() => add(item.tag)}>
+              + {item.tag}
             </button>
           ))}
         </div>
       )}
       <div className="note-block">
         <div className="row spread note-head">
-          <strong>备注</strong>
-          <small>{status || '⌘ Enter 保存'}</small>
+          <strong>{t('inspector:meta.note')}</strong>
+          <small>{status || t('inspector:meta.noteSaveHint')}</small>
         </div>
         <textarea
-          aria-label="项目备注"
+          aria-label={t('inspector:meta.noteAria')}
           value={note}
           rows={2}
           onChange={(e) => {
             setNote(Array.from(e.target.value).slice(0, 4000).join(''))
-            setStatus(Array.from(e.target.value).length > 4000 ? '最多 4000 字' : '')
+            setStatus(
+              Array.from(e.target.value).length > 4000 ? t('inspector:meta.noteMax') : '',
+            )
           }}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing)
               e.currentTarget.blur()
           }}
-          placeholder="记一句这个项目的背景、客户或用途…"
+          placeholder={t('inspector:meta.notePlaceholder')}
         />
       </div>
     </article>
@@ -523,6 +568,7 @@ export function ProjectInspector({
   preview?: () => void
   quick?: boolean
 }) {
+  const { t } = useTranslation()
   const {
     ides,
     notify,
@@ -576,10 +622,10 @@ export function ProjectInspector({
   const hasGitAlert =
     git.aheadCount > 0 || git.dirtyCount > 0 || (git.isRepo && !git.hasUpstream)
   const originModes: { value: RepoOrigin | 'auto'; label: string }[] = [
-    { value: 'auto', label: '自动' },
-    { value: 'own', label: '我的' },
-    { value: 'fork', label: 'Fork' },
-    { value: 'third_party', label: '外部' },
+    { value: 'auto', label: t('inspector:project.auto') },
+    { value: 'own', label: t('inspector:project.mine') },
+    { value: 'fork', label: t('inspector:project.fork') },
+    { value: 'third_party', label: t('inspector:project.external') },
   ]
   const currentOriginMode: RepoOrigin | 'auto' = p.meta.originOverride ?? 'auto'
   const originTone =
@@ -592,6 +638,23 @@ export function ProjectInspector({
           : 'unknown'
   const sourcePercent =
     ((Math.max(0, p.totalBytes - p.artifactBytes) * 100) / (p.totalBytes || 1)).toFixed(1) + '%'
+  const gitStats = [
+    { key: 'ahead', label: t('inspector:project.ahead'), value: git.aheadCount, alert: git.aheadCount > 0 },
+    { key: 'behind', label: t('inspector:project.behind'), value: git.behindCount, alert: false },
+    {
+      key: 'changes',
+      label: t('inspector:project.changes'),
+      value: git.dirtyCount,
+      alert: git.dirtyCount > 0,
+    },
+    {
+      key: 'untracked',
+      label: t('inspector:project.untracked'),
+      value: git.untrackedCount,
+      alert: git.untrackedCount > 0,
+    },
+    { key: 'stashes', label: t('inspector:project.stashes'), value: git.stashCount, alert: false },
+  ]
 
   return (
     <>
@@ -620,12 +683,12 @@ export function ProjectInspector({
             </code>
             <button
               className="icon"
-              title="复制路径"
-              aria-label="复制项目路径"
+              title={t('inspector:project.copyPath')}
+              aria-label={t('inspector:project.copyPathAria')}
               onClick={() =>
                 navigator.clipboard
                   .writeText(p.path)
-                  .then(() => notify({ text: '已复制项目路径' }))
+                  .then(() => notify({ text: t('inspector:project.copiedPath') }))
                   .catch(fail)
               }
             >
@@ -634,19 +697,19 @@ export function ProjectInspector({
           </div>
           <div className="hero-actions">
             <div className="hero-open-row">
-              <button onClick={() => api.reveal(p.path).catch(fail)} title="在 Finder 中显示">
+              <button onClick={() => api.reveal(p.path).catch(fail)} title={t('inspector:project.finderTitle')}>
                 <FolderSearch />
                 Finder
               </button>
-              <button onClick={() => api.terminal(p.path).catch(fail)} title="在终端打开">
+              <button onClick={() => api.terminal(p.path).catch(fail)} title={t('inspector:project.terminalTitle')}>
                 <Terminal />
-                终端
+                {t('common:openButtons.terminal')}
               </button>
               <Select
-                ariaLabel="IDE 打开"
+                ariaLabel={t('inspector:project.ideAria')}
                 disabled={!ides.length}
                 value=""
-                displayLabel={ides.length ? 'IDE' : '无 IDE'}
+                displayLabel={ides.length ? 'IDE' : t('inspector:project.noIde')}
                 actionMode
                 align="end"
                 options={ides.map((i) => ({ value: i.name, label: i.name }))}
@@ -656,7 +719,7 @@ export function ProjectInspector({
             {!quick && (
               <button className="peek" onClick={preview}>
                 <Eye />
-                <span>快速预览 README</span>
+                <span>{t('inspector:project.previewReadme')}</span>
                 <kbd>Space</kbd>
               </button>
             )}
@@ -675,7 +738,7 @@ export function ProjectInspector({
                 <code className="ellipsis" title={sensitiveNames.join(' · ')}>
                   {sensitiveNames.join(' · ')}
                 </code>
-                <small>仅检测文件名，未读取内容</small>
+                <small>{t('inspector:project.riskFilesNote')}</small>
               </div>
             )}
           </article>
@@ -690,15 +753,15 @@ export function ProjectInspector({
         <article className="inspector-storage">
           <div className="size-strip">
             <div className="size-cell">
-              <small>总大小</small>
+              <small>{t('inspector:project.totalSize')}</small>
               <strong>{bytes(p.totalBytes)}</strong>
             </div>
             <div className="size-cell">
-              <small>源码</small>
+              <small>{t('inspector:project.source')}</small>
               <strong>{bytes(Math.max(0, p.totalBytes - p.artifactBytes))}</strong>
             </div>
             <div className="size-cell">
-              <small>可释放</small>
+              <small>{t('inspector:project.reclaimable')}</small>
               <strong className={p.artifactBytes > 0 ? 'green' : 'muted'}>
                 {bytes(p.artifactBytes)}
               </strong>
@@ -712,9 +775,11 @@ export function ProjectInspector({
               <div className="artifact-panel">
                 <div className="row spread artifact-head">
                   <small>
-                    可清理产物 ({artifacts.length})
+                    {t('inspector:project.artifacts', { count: artifacts.length })}
                     {paths.length > 0 && (
-                      <span className="artifact-picked"> · 已选 {bytes(selectedBytes)}</span>
+                      <span className="artifact-picked">
+                        {t('inspector:project.artifactsSelected', { size: bytes(selectedBytes) })}
+                      </span>
                     )}
                   </small>
                   <button
@@ -725,7 +790,9 @@ export function ProjectInspector({
                       )
                     }
                   >
-                    {paths.length === artifacts.length ? '取消全选' : '全选'}
+                    {paths.length === artifacts.length
+                      ? t('inspector:project.cancelSelectAll')
+                      : t('inspector:project.selectAll')}
                   </button>
                 </div>
                 <div className="artifacts">
@@ -751,7 +818,7 @@ export function ProjectInspector({
                 </div>
               </div>
             ) : (
-              <small className="muted storage-empty">未检测到可清理构建产物</small>
+              <small className="muted storage-empty">{t('inspector:project.noArtifacts')}</small>
             ))}
         </article>
 
@@ -763,7 +830,7 @@ export function ProjectInspector({
               <span className="drawer-label">
                 <ChevronRight className="drawer-chevron" />
                 {p.repoOrigin === 'fork' ? <GitFork /> : <GitBranch />}
-                <span>仓库与 Git</span>
+                <span>{t('inspector:project.repoGit')}</span>
               </span>
               <span className="drawer-summary">
                 <span className={'drawer-pill origin-' + originTone}>{origins[p.repoOrigin]}</span>
@@ -773,12 +840,18 @@ export function ProjectInspector({
                   </span>
                 )}
                 {git.aheadCount > 0 ? (
-                  <span className="drawer-pill red">未推送 {git.aheadCount}</span>
+                  <span className="drawer-pill red">
+                    {t('inspector:project.unpushed', { count: git.aheadCount })}
+                  </span>
                 ) : git.dirtyCount > 0 ? (
-                  <span className="drawer-pill amber">改动 {git.dirtyCount}</span>
+                  <span className="drawer-pill amber">
+                    {t('inspector:project.dirty', { count: git.dirtyCount })}
+                  </span>
                 ) : (
                   git.isRepo &&
-                  !git.hasUpstream && <span className="drawer-pill amber">无上游</span>
+                  !git.hasUpstream && (
+                    <span className="drawer-pill amber">{t('inspector:project.noUpstream')}</span>
+                  )
                 )}
               </span>
             </summary>
@@ -788,12 +861,16 @@ export function ProjectInspector({
                   <div className="row wrap github-link-badges">
                     <span className="github-link-label">
                       <Cloud />
-                      <span>已关联云端</span>
+                      <span>{t('inspector:project.linkedCloud')}</span>
                     </span>
                     <span className={'tag ' + (matchedGithubRepo.isPrivate ? 'amber' : 'green')}>
-                      {matchedGithubRepo.isPrivate ? '私有' : '公开'}
+                      {matchedGithubRepo.isPrivate
+                        ? t('inspector:project.private')
+                        : t('inspector:project.public')}
                     </span>
-                    {matchedGithubRepo.isArchived && <span className="tag neutral">已归档</span>}
+                    {matchedGithubRepo.isArchived && (
+                      <span className="tag neutral">{t('inspector:project.archived')}</span>
+                    )}
                     {localSyncBadge && (
                       <span
                         className={'tag ' + localSyncBadge.tone}
@@ -816,7 +893,7 @@ export function ProjectInspector({
                             .then((d) => {
                               if (!d.canPush) {
                                 notify({
-                                  text: d.pushBlockedReason || '当前状态不允许推送',
+                                  text: pushBlockedReason(d) || t('inspector:project.statusNotAllowed'),
                                   bad: true,
                                 })
                                 return
@@ -826,30 +903,34 @@ export function ProjectInspector({
                             .catch(fail)
                             .finally(() => setLoadingPushDiff(false))
                         }}
-                        title="检查本地提交并安全推送到 GitHub 云端"
+                        title={t('inspector:project.checkAndPush')}
                       >
                         <CloudUpload />
-                        {loadingPushDiff ? '检查中…' : '推送到云端'}
+                        {loadingPushDiff
+                          ? t('inspector:project.checking')
+                          : t('inspector:project.pushCloud')}
                       </button>
                     )}
                     <button
                       onClick={() => go('github', { id: matchedGithubRepo.id })}
-                      title={'在 GitHub 视图查看 ' + matchedGithubRepo.nameWithOwner}
+                      title={t('inspector:project.viewInGithubTitle', {
+                        name: matchedGithubRepo.nameWithOwner,
+                      })}
                     >
                       <Cloud />
-                      在 GitHub 视图查看
+                      {t('inspector:project.viewInGithub')}
                     </button>
                     <button
                       onClick={() => api.openUrl(matchedGithubRepo.url).catch(fail)}
-                      title={'浏览器打开 ' + matchedGithubRepo.url}
+                      title={t('inspector:project.openInBrowserTitle', { url: matchedGithubRepo.url })}
                     >
                       <ExternalLink />
-                      浏览器打开 GitHub
+                      {t('inspector:project.openInBrowser')}
                     </button>
                   </div>
                 </div>
               )}
-              <div className="segments" role="group" aria-label="仓库归属设置">
+              <div className="segments" role="group" aria-label={t('inspector:project.originGroupAria')}>
                 {originModes.map((m) => (
                   <button
                     key={m.value}
@@ -860,7 +941,9 @@ export function ProjectInspector({
                       void edit(
                         [p.id],
                         { originOverride: next },
-                        next ? '已标记为' + origins[next] : '已恢复自动识别',
+                        next
+                          ? t('inspector:project.originMarked', { origin: origins[next] })
+                          : t('inspector:project.originRestoredAuto'),
                       )
                     }}
                   >
@@ -870,12 +953,12 @@ export function ProjectInspector({
               </div>
               <dl className="origin-meta">
                 <div>
-                  <dt>识别依据</dt>
-                  <dd>{p.originReason || '待扫描识别'}</dd>
+                  <dt>{t('inspector:project.originReason')}</dt>
+                  <dd>{p.originReason || t('inspector:project.originReasonPending')}</dd>
                 </div>
                 {git.remoteOwner && (
                   <div>
-                    <dt>远程归属</dt>
+                    <dt>{t('inspector:project.remoteOwner')}</dt>
                     <dd>
                       <code>{git.remoteOwner}</code>
                     </dd>
@@ -883,15 +966,17 @@ export function ProjectInspector({
                 )}
                 {git.isRepo && (
                   <div>
-                    <dt>远程地址</dt>
+                    <dt>{t('inspector:project.remoteUrl')}</dt>
                     <dd>
-                      <code title={git.remoteUrl || ''}>{git.remoteUrl || '无远程地址'}</code>
+                      <code title={git.remoteUrl || ''}>
+                        {git.remoteUrl || t('inspector:project.noRemoteUrl')}
+                      </code>
                     </dd>
                   </div>
                 )}
                 {upstreamDisplay && (
                   <div>
-                    <dt>上游仓库</dt>
+                    <dt>{t('inspector:project.upstreamRepo')}</dt>
                     <dd>
                       <code title={upstreamDisplay}>{git.githubParent || upstreamDisplay}</code>
                     </dd>
@@ -899,9 +984,12 @@ export function ProjectInspector({
                 )}
                 {git.isRepo && (
                   <div>
-                    <dt>分支状态</dt>
+                    <dt>{t('inspector:project.branchStatus')}</dt>
                     <dd className={hasGitAlert ? 'amber' : undefined}>
-                      {git.branch || '未知分支'} · {git.hasUpstream ? '已关联上游' : '无上游分支'}
+                      {git.branch || t('inspector:project.unknownBranch')} ·{' '}
+                      {git.hasUpstream
+                        ? t('inspector:project.linkedUpstream')
+                        : t('inspector:project.noUpstreamBranch')}
                     </dd>
                   </div>
                 )}
@@ -909,33 +997,29 @@ export function ProjectInspector({
               {git.isRepo ? (
                 <>
                   <div className="git-stats">
-                    {entries({
-                      领先: git.aheadCount,
-                      落后: git.behindCount,
-                      改动: git.dirtyCount,
-                      未跟踪: git.untrackedCount,
-                      储藏: git.stashCount,
-                    }).map(([k, v]) => (
-                      <div key={k}>
+                    {gitStats.map((stat) => (
+                      <div key={stat.key}>
                         <strong
                           className={
-                            k === '领先' && v > 0
-                              ? 'red'
-                              : (k === '改动' || k === '未跟踪') && v > 0
-                                ? 'amber'
-                                : undefined
+                            stat.alert
+                              ? stat.key === 'ahead'
+                                ? 'red'
+                                : 'amber'
+                              : undefined
                           }
                         >
-                          {v}
+                          {stat.value}
                         </strong>
-                        <small>{k}</small>
+                        <small>{stat.label}</small>
                       </div>
                     ))}
                   </div>
                   <div className="drawer-commits">
                     <div className="row spread">
-                      <small className="drawer-subhead">最近提交</small>
-                      <small>{git.lastCommitAt ? time(git.lastCommitAt) : '无'}</small>
+                      <small className="drawer-subhead">{t('inspector:project.recentCommits')}</small>
+                      <small>
+                        {git.lastCommitAt ? time(git.lastCommitAt) : t('inspector:project.none')}
+                      </small>
                     </div>
                     {git.recentCommitSubjects.length ? (
                       <ul>
@@ -944,12 +1028,12 @@ export function ProjectInspector({
                         ))}
                       </ul>
                     ) : (
-                      <small className="muted">无提交记录</small>
+                      <small className="muted">{t('inspector:project.noCommits')}</small>
                     )}
                   </div>
                 </>
               ) : (
-                <small className="muted">未发现 Git 仓库</small>
+                <small className="muted">{t('inspector:project.noRepo')}</small>
               )}
             </div>
           </details>
@@ -961,7 +1045,7 @@ export function ProjectInspector({
                 <span className="drawer-label">
                   <ChevronRight className="drawer-chevron" />
                   <AppWindow />
-                  <span>关联 IDE</span>
+                  <span>{t('inspector:project.linkedIde')}</span>
                 </span>
                 <span className="drawer-summary">
                   {ideLinks.length ? (
@@ -983,9 +1067,14 @@ export function ProjectInspector({
                       )}
                     </>
                   ) : (
-                    <small className="muted">无</small>
+                    <small className="muted">{t('inspector:project.none')}</small>
                   )}
-                  {hasActiveAgent && <span className="drawer-dot red" title="存在活跃 Agent 会话" />}
+                  {hasActiveAgent && (
+                    <span
+                      className="drawer-dot red"
+                      title={t('inspector:project.activeAgentTitle')}
+                    />
+                  )}
                 </span>
               </summary>
               <div className="drawer-body">
@@ -1002,11 +1091,17 @@ export function ProjectInspector({
                           <div className="row spread">
                             <span className="ide-link-name">{link.ide}</span>
                             {link.activeAgents > 0 ? (
-                              <span className="tag red">{link.activeAgents} 个活跃 Agent</span>
+                              <span className="tag red">
+                                {t('inspector:project.activeAgentCount', {
+                                  count: link.activeAgents,
+                                })}
+                              </span>
                             ) : link.cleanable ? (
-                              <span className="tag green">可安全清理</span>
+                              <span className="tag green">
+                                {t('inspector:project.safeToClean')}
+                              </span>
                             ) : (
-                              <span className="tag amber">运行中</span>
+                              <span className="tag amber">{t('inspector:project.running')}</span>
                             )}
                           </div>
                           <small className={link.activeAgents > 0 ? 'red' : 'muted'}>
@@ -1017,7 +1112,7 @@ export function ProjectInspector({
                     })}
                   </div>
                 ) : (
-                  <small className="muted">未检测到 IDE 最近项目关联</small>
+                  <small className="muted">{t('inspector:project.noIdeLinks')}</small>
                 )}
               </div>
             </details>
@@ -1029,28 +1124,30 @@ export function ProjectInspector({
               <span className="drawer-label">
                 <ChevronRight className="drawer-chevron" />
                 <Info />
-                <span>更多属性</span>
+                <span>{t('inspector:project.moreProperties')}</span>
               </span>
               <span className="drawer-summary">
-                <small className="muted ellipsis">修改于 {ago(p.sourceLastModified)}</small>
+                <small className="muted ellipsis">
+                  {t('inspector:project.modifiedAgo', { ago: ago(p.sourceLastModified) })}
+                </small>
               </span>
             </summary>
             <div className="drawer-body">
               <dl className="origin-meta">
                 <div>
-                  <dt>源码修改</dt>
+                  <dt>{t('inspector:project.sourceModified')}</dt>
                   <dd>{time(p.sourceLastModified)}</dd>
                 </div>
                 <div>
-                  <dt>来源目录</dt>
+                  <dt>{t('inspector:project.sourceRoot')}</dt>
                   <dd>{p.rootLabel}</dd>
                 </div>
                 <div>
-                  <dt>完整技术栈</dt>
-                  <dd>{p.stacks.join(' · ') || '未识别'}</dd>
+                  <dt>{t('inspector:project.fullStack')}</dt>
+                  <dd>{p.stacks.join(' · ') || t('inspector:project.unrecognized')}</dd>
                 </div>
                 <div>
-                  <dt>项目路径</dt>
+                  <dt>{t('inspector:project.projectPath')}</dt>
                   <dd>
                     <code title={p.path}>{p.path}</code>
                   </dd>
@@ -1063,11 +1160,11 @@ export function ProjectInspector({
 
       {/* Fixed Bottom Action Dock (only !quick) */}
       {!quick && (
-        <footer className="inspector-dock" aria-label="快捷处置栏">
+        <footer className="inspector-dock" aria-label={t('inspector:project.dockAria')}>
           <div className="dock-row">
             <Select
               className="dock-select"
-              ariaLabel="移动分类"
+              ariaLabel={t('inspector:project.moveCategory')}
               value={destination}
               options={entries(categories)
                 .filter(([k]) => !['none', 'cleanup'].includes(k))
@@ -1075,18 +1172,18 @@ export function ProjectInspector({
               onChange={(v) => setDestination(v as Category)}
             />
             {paths.length > 0 && (
-              <label className="dock-clean-opt" title="移动前先清理已选构建产物">
+              <label className="dock-clean-opt" title={t('inspector:project.cleanBeforeMove')}>
                 <input
                   type="checkbox"
                   checked={cleanFirst}
                   onChange={(e) => setClean(e.target.checked)}
                 />
-                <span>先清产物</span>
+                <span>{t('inspector:project.cleanFirst')}</span>
               </label>
             )}
             <button
               className="primary grow dock-move"
-              title="加入移动队列（需预演与确认后执行）"
+              title={t('inspector:project.addToMoveQueueTitle')}
               onClick={() =>
                 enqueue([
                   plan(p, 'move_project', destination, cleanFirst && paths.length ? paths : []),
@@ -1094,7 +1191,7 @@ export function ProjectInspector({
               }
             >
               <FolderInput />
-              <span>加入移动队列</span>
+              <span>{t('inspector:project.addToMoveQueue')}</span>
             </button>
           </div>
           <div className="dock-row">
@@ -1103,29 +1200,39 @@ export function ProjectInspector({
               disabled={!artifacts.length || !!busy}
               title={
                 !artifacts.length
-                  ? '没有可清理产物'
+                  ? t('inspector:project.cleanNoArtifactsTitle')
                   : paths.length
-                    ? `立即清理已选 ${paths.length} 项产物并移入废纸篓（预计释放 ${bytes(cleanTargetBytes)}）`
-                    : `立即清理全部 ${artifacts.length} 项产物并移入废纸篓（预计释放 ${bytes(cleanTargetBytes)}）`
+                    ? t('inspector:project.cleanSelectedTitle', {
+                        count: paths.length,
+                        size: bytes(cleanTargetBytes),
+                      })
+                    : t('inspector:project.cleanAllTitle', {
+                        count: artifacts.length,
+                        size: bytes(cleanTargetBytes),
+                      })
               }
               onClick={() => cleanNow([{ project: p, artifactPaths: cleanTargetPaths }], true)}
             >
               <BrushCleaning />
-              <span>{artifacts.length ? `瘦身 · ${bytes(cleanTargetBytes)}` : '瘦身'}</span>
+              <span>
+                {artifacts.length
+                  ? t('inspector:project.slimSize', { size: bytes(cleanTargetBytes) })
+                  : t('inspector:project.slim')}
+              </span>
             </button>
             <button
               className="dock-trash"
               disabled={!!busy}
-              title="移入废纸篓（打开确认窗口核对路径与风险）"
+              title={t('inspector:project.trashTitle')}
               onClick={() => enqueue([plan(p, 'trash_project')], true)}
             >
               <Trash2 />
-              <span>移废纸篓</span>
+              <span>{t('inspector:project.trash')}</span>
             </button>
             <button
               className="dock-ignore"
-              title="忽略此项目"
-              aria-label="忽略此项目"
+              title={t('inspector:project.ignoreTitle')}
+              aria-label={t('inspector:project.ignoreAria')}
               onClick={() => enqueue([plan(p, 'ignore')])}
             >
               <EyeOff />
@@ -1138,7 +1245,7 @@ export function ProjectInspector({
           repo={matchedGithubRepo}
           diff={pushDiff}
           localProject={p}
-          busy={busy === '正在推送到云端'}
+          busy={busy === 'pushGithub'}
           onClose={() => setPushDiff(undefined)}
           onConfirm={() => {
             void pushGithubRepo(matchedGithubRepo.id, p.id).then((res) => {

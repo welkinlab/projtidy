@@ -1,7 +1,9 @@
 import type { CSSProperties } from 'react'
+import { useTranslation } from 'react-i18next'
 import { LoaderCircle, ShieldCheck, X, CheckCircle2, AlertCircle, FolderSearch } from 'lucide-react'
 import { PANEL_LIMITS, useController, Workspace } from './lib/workspace'
 import { api } from './lib/api'
+import { translate } from './i18n'
 import { time, views } from './lib/format'
 import { Sidebar } from './components/Sidebar'
 import { OverviewView } from './components/OverviewView'
@@ -23,6 +25,7 @@ const pages = {
   settings: SettingsView,
 }
 export default function App() {
+  const { t } = useTranslation()
   const app = useController()
   const { view, busy, config, report, prompt, ask, notice, notify, modal } = app
   const Page = pages[view]
@@ -54,14 +57,18 @@ export default function App() {
               max={maxLeft}
               def={PANEL_LIMITS.left.def}
               onChange={app.setLeftWidth}
-              label="调整左侧导航栏宽度"
+              label={t('common:app.resizeLeft')}
             />
           </>
         )}
         <main>
           {!['projects', 'risks', 'github'].includes(view) && (
             <header className="top row" data-tauri-drag-region>
-              <button className="icon" aria-label="切换左栏" onClick={() => app.setLeft(!app.left)}>
+              <button
+                className="icon"
+                aria-label={t('common:app.toggleLeft')}
+                onClick={() => app.setLeft(!app.left)}
+              >
                 <PanelLeft />
               </button>
               <h2 data-tauri-drag-region>{views[view]}</h2>
@@ -69,16 +76,18 @@ export default function App() {
               {busy ? (
                 <span className="row">
                   <LoaderCircle className="spin" />
-                  {busy}
+                  {translate(`common:busy.${busy}`)}
                 </span>
               ) : (
                 <small data-tauri-drag-region>
-                  {report.scannedAt ? '上次扫描 · ' + time(report.scannedAt) : '尚未扫描'}
+                  {report.scannedAt
+                    ? t('common:app.lastScan', { time: time(report.scannedAt) })
+                    : t('common:app.notScanned')}
                 </small>
               )}
-              <span className="row protected" title="整理前必须先预演并确认">
+              <span className="row protected" title={t('common:app.previewProtectionTitle')}>
                 <ShieldCheck />
-                预演保护
+                {t('common:app.previewProtection')}
               </span>
             </header>
           )}
@@ -91,9 +100,9 @@ export default function App() {
                   <LoaderCircle className="spin" />
                 ) : (
                   <>
-                    <h2>无法加载工作区</h2>
-                    <p>请在 ProjTidy 桌面应用中打开工作台。</p>
-                    <button onClick={app.load}>重试</button>
+                    <h2>{t('common:app.loadFailed')}</h2>
+                    <p>{t('common:app.openInDesktop')}</p>
+                    <button onClick={app.load}>{t('common:app.retry')}</button>
                   </>
                 )}
               </div>
@@ -107,7 +116,7 @@ export default function App() {
         <Dialog title={prompt.title} close={() => ask(undefined)}>
           <p className="prompt">{prompt.detail}</p>
           <footer className="row end">
-            <button onClick={() => ask(undefined)}>取消</button>
+            <button onClick={() => ask(undefined)}>{t('common:app.cancel')}</button>
             <button
               className="primary"
               onClick={() => {
@@ -129,12 +138,13 @@ export default function App() {
               <>
                 <code>{notice.path}</code>
                 <button className="link" onClick={() => api.reveal(notice.path!).catch(app.fail)}>
-                  <FolderSearch />在 Finder 中显示
+                  <FolderSearch />
+                  {t('common:app.revealInFinder')}
                 </button>
               </>
             )}
           </div>
-          <button className="icon" aria-label="关闭通知" onClick={() => notify(undefined)}>
+          <button className="icon" aria-label={t('common:app.closeNotice')} onClick={() => notify(undefined)}>
             <X />
           </button>
         </div>

@@ -1,12 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+<key>CFBundleDevelopmentRegion</key>
+<string>en</string>
+<key>CFBundleLocalizations</key>
+<array>
+<string>en</string>
+<string>zh_CN</string>
+</array>
 <key>NSDesktopFolderUsageDescription</key>
-<string>允许 ProjTidy 在桌面文件夹中查找项目、统计体积，并按你的确认整理项目。</string>
+<string>Allow ProjTidy to find projects, calculate disk usage, and organize projects in your Desktop folder upon your confirmation.</string>
 <key>NSDocumentsFolderUsageDescription</key>
-<string>允许 ProjTidy 在文稿文件夹中查找项目、统计体积，并按你的确认整理项目。</string>
+<string>Allow ProjTidy to find projects, calculate disk usage, and organize projects in your Documents folder upon your confirmation.</string>
 <key>NSDownloadsFolderUsageDescription</key>
-<string>允许 ProjTidy 在下载文件夹中查找项目、统计体积，并按你的确认整理项目。</string>
+<string>Allow ProjTidy to find projects, calculate disk usage, and organize projects in your Downloads folder upon your confirmation.</string>
 <key>NSAppleEventsUsageDescription</key>
-<string>按你的确认，请求 Finder 将所选项目或构建产物移入废纸篓，以便放回原处。</string>
+<string>Upon your confirmation, ask Finder to move selected projects or build artifacts to Trash so they can be restored via Put Back.</string>
 </dict></plist>

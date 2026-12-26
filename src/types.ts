@@ -1,6 +1,15 @@
+import type { AppLocale, ResolvedLocale } from './i18n'
+
 export type Group = 'jetbrains' | 'ai_tool' | 'standalone' | 'system' | 'custom'
 export type Mode = 'unified' | 'in_place'
-export type Provider = 'deepseek' | 'openai_compatible' | 'gemini' | 'ollama'
+export type Provider =
+  | 'deepseek'
+  | 'openai_compatible'
+  | 'gemini'
+  | 'ollama'
+  | 'openai'
+  | 'anthropic'
+  | 'openrouter'
 export type Category = 'active' | 'lab' | 'refs' | 'archive' | 'cleanup'
 export type Recommendation = 'keep' | 'clean_artifacts' | 'move' | 'trash'
 export type Action =
@@ -80,6 +89,7 @@ export interface AiAssessment {
   confidence: number
   analyzedAt: number
   provider: string
+  locale?: ResolvedLocale
 }
 
 export interface ArtifactItem {
@@ -297,6 +307,7 @@ export interface AppConfig {
   artifactRules: ArtifactRule[]
   ignoredPaths: string[]
   myGitOwners: string[]
+  locale: AppLocale
   ai: AiConfig
 }
 

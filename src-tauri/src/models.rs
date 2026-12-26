@@ -29,8 +29,43 @@ choices!(Provider {
     Deepseek,
     OpenaiCompatible,
     Gemini,
-    Ollama
+    Ollama,
+    Openai,
+    Anthropic,
+    Openrouter
 });
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum Locale {
+    #[default]
+    #[serde(rename = "system")]
+    System,
+    #[serde(rename = "en")]
+    En,
+    #[serde(rename = "zh-CN")]
+    ZhCn,
+}
+
+impl Locale {
+    pub fn resolved(self) -> &'static str {
+        match self {
+            Locale::ZhCn => "zh-CN",
+            Locale::System | Locale::En => "en",
+        }
+    }
+}
+
+pub fn normalize_locale(value: Option<&str>) -> Option<&'static str> {
+    let raw = value?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if raw.eq_ignore_ascii_case("zh-cn") || raw.eq_ignore_ascii_case("zh_cn") || raw.to_ascii_lowercase().starts_with("zh") {
+        Some("zh-CN")
+    } else {
+        Some("en")
+    }
+}
 choices!(Category {
     Active,
     Lab,
@@ -118,6 +153,8 @@ pub struct AppConfig<A = AiConfig> {
     pub ignored_paths: Vec<PathBuf>,
     #[serde(default)]
     pub my_git_owners: Vec<String>,
+    #[serde(default)]
+    pub locale: Locale,
     pub ai: A,
 }
 
@@ -143,6 +180,8 @@ record!(AiAssessment {
     confidence: f64,
     analyzed_at: i64,
     provider: String,
+    #[serde(default)]
+    locale: Option<String>,
 });
 record!(ArtifactItem {
     path: PathBuf,

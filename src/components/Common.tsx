@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   AlertCircle,
   ChevronDown,
@@ -11,11 +12,28 @@ import {
   Terminal,
   X,
 } from 'lucide-react'
-import type { GithubRepoRecord, ProjectRecord, RiskFlag } from '../types'
+import type { AiAssessment, GithubRepoRecord, ProjectRecord, RiskFlag } from '../types'
 import { api } from '../lib/api'
+import { translate, type ResolvedLocale } from '../i18n'
 import { risks, categories, providers, recommendations } from '../lib/format'
 import { type AiProgress, useWorkspace } from '../lib/workspace'
 import { Select } from './Select'
+
+const CJK_PATTERN = /[\u3400-\u9fff]/
+
+export function assessmentNeedsLanguageRefresh(
+  ai: AiAssessment,
+  locale: ResolvedLocale,
+): 'cached' | 'inferred' | null {
+  if (ai.locale) return ai.locale !== locale ? 'cached' : null
+  const hasCjk =
+    CJK_PATTERN.test(ai.summary) ||
+    CJK_PATTERN.test(ai.reason) ||
+    (ai.features ?? []).some((feature) => CJK_PATTERN.test(feature))
+  if (locale === 'en' && hasCjk) return 'inferred'
+  if (locale === 'zh-CN' && ai.summary.trim() && !hasCjk) return 'inferred'
+  return null
+}
 
 export function Dialog({
   title,
@@ -30,6 +48,7 @@ export function Dialog({
   wide?: boolean
   locked?: boolean
 }) {
+  const { t } = useTranslation()
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const el = ref.current!
@@ -47,7 +66,7 @@ export function Dialog({
     >
       <header className="row spread">
         <h2>{title}</h2>
-        <button className="icon" aria-label="关闭" disabled={locked} onClick={close}>
+        <button className="icon" aria-label={t('common:dialog.close')} disabled={locked} onClick={close}>
           <X />
         </button>
       </header>
@@ -56,6 +75,7 @@ export function Dialog({
   )
 }
 export function AiFootStatus({ scope }: { scope: AiProgress['scope'] }) {
+  const { t } = useTranslation()
   const { aiProgress, aiBatchSummary: summary, clearAiBatchSummary, stopAiAnalyze } = useWorkspace()
   const [expanded, setExpanded] = useState(false)
   useEffect(() => setExpanded(false), [summary])
@@ -64,17 +84,28 @@ export function AiFootStatus({ scope }: { scope: AiProgress['scope'] }) {
     return (
       <div className="foot-ai ai-running row" role="status">
         <LoaderCircle className="spin" />
-        <span className="ellipsis foot-ai-text" title={`正在 AI 分析 (${completed + 1}/${total}) · ${currentName}`}>
-          AI {completed + 1}/{total} · {currentName}
+        <span
+          className="ellipsis foot-ai-text"
+          title={t('common:aiStatus.runningTitle', {
+            current: completed + 1,
+            total,
+            name: currentName,
+          })}
+        >
+          {t('common:aiStatus.running', {
+            current: completed + 1,
+            total,
+            name: currentName,
+          })}
         </span>
-        <progress aria-label="已完成 AI 分析" max={total} value={completed} />
+        <progress aria-label={t('common:aiStatus.progressAria')} max={total} value={completed} />
         <button
           className="foot-ai-stop"
           disabled={cancelled}
-          title="当前项完成后停止分析"
+          title={t('common:aiStatus.stopTitle')}
           onClick={stopAiAnalyze}
         >
-          {cancelled ? '停止中' : '停止'}
+          {cancelled ? t('common:aiStatus.stopping') : t('common:aiStatus.stop')}
         </button>
       </div>
     )
@@ -85,22 +116,34 @@ export function AiFootStatus({ scope }: { scope: AiProgress['scope'] }) {
     <div className="foot-ai ai-summary-foot row" role="status">
       <AlertCircle />
       <span className="ellipsis">
-        AI {cancelled ? '已停止' : '完成'}：成功 {succeeded}，失败 {failed.length}
+        {t('common:aiStatus.summary', {
+          status: t(cancelled ? 'common:aiStatus.stopped' : 'common:aiStatus.complete'),
+          succeeded,
+          failed: failed.length,
+        })}
       </span>
       {!!failed.length && (
         <button className="link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          {expanded ? '收起' : '明细'}
+          {expanded ? t('common:aiStatus.collapse') : t('common:aiStatus.details')}
           <ChevronDown />
         </button>
       )}
-      <button className="icon foot-ai-close" aria-label="关闭分析汇总" onClick={clearAiBatchSummary}>
+      <button
+        className="icon foot-ai-close"
+        aria-label={t('common:aiStatus.closeSummary')}
+        onClick={clearAiBatchSummary}
+      >
         <X />
       </button>
       {expanded && (
         <div className="ai-foot-popover">
           <div className="row spread ai-foot-popover-head">
-            <strong>AI 分析失败明细 ({failed.length})</strong>
-            <button className="icon" aria-label="收起明细" onClick={() => setExpanded(false)}>
+            <strong>{t('common:aiStatus.failedTitle', { count: failed.length })}</strong>
+            <button
+              className="icon"
+              aria-label={t('common:aiStatus.collapseDetails')}
+              onClick={() => setExpanded(false)}
+            >
               <X />
             </button>
           </div>
@@ -124,26 +167,43 @@ export function AiAssessmentCard({
   item: ProjectRecord | GithubRepoRecord
   quick?: boolean
 }) {
-  const { busy, aiProgress, aiErrors, clearAiError, analyze, analyzeGithub } = useWorkspace()
+  const { t } = useTranslation()
+  const { busy, aiProgress, aiErrors, clearAiError, analyze, analyzeGithub, resolvedLocale } =
+    useWorkspace()
   const { ai, id } = item
   const github = 'nameWithOwner' in item
-  const start = () => github ? analyzeGithub([item]) : analyze([item])
+  const start = () => (github ? analyzeGithub([item]) : analyze([item]))
   const active = aiProgress?.currentId === id
   const error = aiErrors[id]
   const source = ai
     ? (providers[ai.provider as keyof typeof providers] ??
-      ({ manual: '手动', import: '导入' }[ai.provider] || ai.provider))
+      (ai.provider === 'manual'
+        ? t('inspector:ai.sourceManual')
+        : ai.provider === 'import'
+          ? t('inspector:ai.sourceImport')
+          : ai.provider))
     : ''
   const title = github
-    ? (ai ? '重新拉取 README 并分析' : '拉取远端 README 生成用途摘要')
-    : (ai ? '重新运行 AI 分析' : '使用脱敏摘要生成用途和建议')
+    ? ai
+      ? t('inspector:ai.titleReanalyzeGithub')
+      : t('inspector:ai.titleAnalyzeGithub')
+    : ai
+      ? t('inspector:ai.titleReanalyzeLocal')
+      : t('inspector:ai.titleAnalyzeLocal')
+  const languageMismatch = ai ? assessmentNeedsLanguageRefresh(ai, resolvedLocale) : null
+  const localeName = translate(
+    resolvedLocale === 'zh-CN' ? 'common:language.zhCN' : 'common:language.en',
+  )
+  const cachedLocaleName = ai?.locale
+    ? translate(ai.locale === 'zh-CN' ? 'common:language.zhCN' : 'common:language.en')
+    : ''
   return (
     <article className="inspector-ai">
       <div className="row spread ai-head">
         <div className="row ai-title-wrap">
-          <h3><Sparkles />AI 评估</h3>
+          <h3><Sparkles />{t('inspector:ai.title')}</h3>
           {ai && (
-            <span className="ai-meta-pill ellipsis" title={`来源：${source}`}>
+            <span className="ai-meta-pill ellipsis" title={t('inspector:ai.source', { source })}>
               {source} · {Math.round(ai.confidence * 100)}%
             </span>
           )}
@@ -151,37 +211,51 @@ export function AiAssessmentCard({
         {!quick && (
           <button className="ai-analyze-btn" aria-busy={active} disabled={!!busy} onClick={start} title={title}>
             {active ? <LoaderCircle className="spin" /> : <Sparkles />}
-            {active ? '分析中…' : ai ? '重新分析' : '分析'}
+            {active
+              ? t('inspector:ai.analyzing')
+              : ai
+                ? t('inspector:ai.reanalyze')
+                : t('inspector:ai.analyze')}
           </button>
         )}
       </div>
       {active ? (
-        <p className="ai-pending">正在读取项目线索并调用模型分析…</p>
+        <p className="ai-pending">{t('inspector:ai.pending')}</p>
       ) : error ? (
         <div className="ai-error-box" role="alert">
           <div className="row">
             <AlertCircle />
-            <strong className="grow">分析失败</strong>
-            {!quick && <button className="link" disabled={!!busy} onClick={start}>重试</button>}
-            <button className="icon" aria-label="关闭分析错误" onClick={() => clearAiError(id)}><X /></button>
+            <strong className="grow">{t('inspector:ai.failed')}</strong>
+            {!quick && <button className="link" disabled={!!busy} onClick={start}>{t('inspector:ai.retry')}</button>}
+            <button className="icon" aria-label={t('inspector:ai.closeError')} onClick={() => clearAiError(id)}><X /></button>
           </div>
           <p>{error}</p>
         </div>
       ) : null}
       {ai ? (
         <div className="ai-body">
-          <p className="ai-summary">{ai.summary || '尚无用途摘要'}</p>
+          <p className="ai-summary">{ai.summary || t('inspector:ai.noSummary')}</p>
           <AiFeatures features={ai.features} />
           <p className="ai-advice">
-            建议{recommendations[ai.recommendedAction]}
+            {t('inspector:ai.advice', { recommendation: recommendations[ai.recommendedAction] })}
             {ai.reason ? ' · ' + ai.reason : ''}
           </p>
+          {!quick && languageMismatch && (
+            <div className="ai-lang-hint row" role="note" aria-label={t('inspector:ai.langHintAria')}>
+              <small className="muted grow">
+                {languageMismatch === 'cached'
+                  ? t('inspector:ai.langHintCached', { language: cachedLocaleName })
+                  : t('inspector:ai.langHintInferred')}
+              </small>
+              <button className="link" disabled={!!busy} onClick={start}>
+                {t('inspector:ai.reanalyzeIn', { language: localeName })}
+              </button>
+            </div>
+          )}
         </div>
       ) : !active && !error && (
         <p className="muted ai-empty">
-          {github
-            ? '点击「分析」拉取远端 README 并生成中文摘要与建议。'
-            : '尚未生成用途摘要，点击右上角「分析」获取整理建议。'}
+          {github ? t('inspector:ai.emptyGithub') : t('inspector:ai.emptyLocal')}
         </p>
       )}
     </article>
@@ -189,10 +263,11 @@ export function AiAssessmentCard({
 }
 
 export function AiFeatures({ features }: { features?: string[] }) {
+  const { t } = useTranslation()
   if (!features?.length) return null
   return (
     <div className="ai-features">
-      <strong>核心功能</strong>
+      <strong>{t('inspector:ai.featuresTitle')}</strong>
       <ul>
         {features.map((feature) => (
           <li key={feature}>{feature}</li>
@@ -203,6 +278,7 @@ export function AiFeatures({ features }: { features?: string[] }) {
 }
 
 export function RiskTags({ flags }: { flags: RiskFlag[] }) {
+  const { t } = useTranslation()
   return (
     <div className="row wrap">
       {flags.length ? (
@@ -212,7 +288,7 @@ export function RiskTags({ flags }: { flags: RiskFlag[] }) {
           </span>
         ))
       ) : (
-        <span className="tag green">未发现风险</span>
+        <span className="tag green">{t('common:riskTags.none')}</span>
       )}
     </div>
   )
@@ -222,9 +298,10 @@ export function Classification({ p }: { p: ProjectRecord }) {
   return <span className={'tag ' + c}>{categories[c]}</span>
 }
 export function OriginBadge({ p }: { p: ProjectRecord }) {
+  const { t } = useTranslation()
   if (p.repoOrigin === 'fork') {
     return (
-      <span className="origin-badge fork" title={p.originReason || '我的 Fork'}>
+      <span className="origin-badge fork" title={p.originReason || t('common:originBadge.forkTitle')}>
         <GitFork />
         Fork
       </span>
@@ -232,32 +309,33 @@ export function OriginBadge({ p }: { p: ProjectRecord }) {
   }
   if (p.repoOrigin === 'third_party') {
     return (
-      <span className="origin-badge third-party" title={p.originReason || '他人仓库'}>
+      <span className="origin-badge third-party" title={p.originReason || t('common:originBadge.thirdPartyTitle')}>
         <Globe />
-        外部
+        {t('common:originBadge.external')}
       </span>
     )
   }
   return null
 }
 export function OpenButtons({ p, ide = false }: { p: ProjectRecord; ide?: boolean }) {
+  const { t } = useTranslation()
   const { ides, fail } = useWorkspace()
   return (
     <div className="row wrap small">
       <button onClick={() => api.reveal(p.path).catch(fail)}>
         <FolderSearch />
-        Finder 显示
+        {t('common:openButtons.finder')}
       </button>
       <button onClick={() => api.terminal(p.path).catch(fail)}>
         <Terminal />
-        终端打开
+        {t('common:openButtons.terminal')}
       </button>
       {ide && (
         <Select
-          ariaLabel="IDE 打开"
+          ariaLabel={t('common:openButtons.ide')}
           disabled={!ides.length}
           value=""
-          displayLabel={ides.length ? 'IDE 打开' : '未检测到 IDE'}
+          displayLabel={ides.length ? t('common:openButtons.ide') : t('common:openButtons.noIde')}
           actionMode
           options={ides.map((i) => ({ value: i.name, label: i.name }))}
           onChange={(v) => api.ide(p.path, v).catch(fail)}
@@ -266,16 +344,17 @@ export function OpenButtons({ p, ide = false }: { p: ProjectRecord; ide?: boolea
     </div>
   )
 }
-export function Empty({ text = '暂无项目' }: { text?: string }) {
+export function Empty({ text }: { text?: string }) {
+  const { t } = useTranslation()
   const { projects, scan, busy } = useWorkspace()
   return (
     <div className="empty">
       <FolderSearch size={32} />
-      <h3>{text}</h3>
+      <h3>{text ?? t('common:empty.default')}</h3>
       {!projects.length && (
         <button disabled={!!busy} onClick={scan}>
           <ScanLine />
-          开始只读盘点
+          {t('common:empty.startScan')}
         </button>
       )}
     </div>
@@ -298,6 +377,7 @@ export function ResizeHandle({
   onChange: (next: number) => void
   label: string
 }) {
+  const { t } = useTranslation()
   const [dragging, setDragging] = useState(false)
   const clamp = (n: number) => Math.max(min, Math.min(Math.max(min, max), Math.round(n)))
 
@@ -335,7 +415,7 @@ export function ResizeHandle({
         aria-valuemax={Math.max(min, max)}
         aria-valuenow={value}
         tabIndex={0}
-        title={`${label}（拖拽调整，双击恢复默认）`}
+        title={t('common:resize.tooltip', { label })}
         className={'panel-resizer-hit' + (dragging ? ' dragging' : '')}
         onPointerDown={onPointerDown}
         onDoubleClick={() => onChange(def)}

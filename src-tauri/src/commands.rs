@@ -1,10 +1,10 @@
 use crate::{
-    ai_analyzer as ai, executor, git_inspector, github_repos, ide_links,
+    ai_analyzer as ai, executor, git_inspector, github_repos, i18n_err, ide_links,
     models::*,
     scanner,
     store::{self, Store},
 };
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use std::{path::PathBuf, process::Command};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::Mutex;
@@ -13,7 +13,7 @@ type Reply<T> = std::result::Result<T, String>;
 // Serialize cache/config mutations, including the full read-modify-write cycle.
 static WRITER: Mutex<()> = Mutex::const_new(());
 fn error(e: impl std::fmt::Display) -> String {
-    e.to_string()
+    i18n_err::extract(&e.to_string())
 }
 async fn work<T: Send + 'static>(f: impl FnOnce(Store) -> Result<T> + Send + 'static) -> Reply<T> {
     tauri::async_runtime::spawn_blocking(move || f(Store::local()?))
@@ -125,10 +125,11 @@ fn apply_category(p: &mut ProjectRecord, category: Category) {
             summary: String::new(),
             category,
             recommended_action: Recommendation::Keep,
-            reason: "手动分类".into(),
+            reason: "Manual category".into(),
             confidence: 1.0,
             analyzed_at: now(),
             provider: "manual".into(),
+            locale: None,
         });
     }
 }
@@ -137,7 +138,11 @@ fn normalized_tags(input: &[String]) -> Result<Vec<String>> {
     let mut tags = vec![];
     for value in input {
         let tag = value.trim();
-        ensure!(tag.chars().count() <= 32, "标签不能超过 32 个字符");
+        ensure!(
+            tag.chars().count() <= 32,
+            "{}",
+            i18n_err::msg("cmd.tagTooLong", "Tags cannot exceed 32 characters")
+        );
         if !tag.is_empty() && !tags.iter().any(|t| t == tag) {
             tags.push(tag.to_owned());
         }
@@ -150,11 +155,20 @@ pub(crate) fn patch_many(
     ids: &[String],
     patch: MetaPatch,
 ) -> Result<Vec<ProjectRecord>> {
-    ensure!(!ids.is_empty(), "未选择项目");
-    ensure!(patch.rating.unwrap_or(0) <= 5, "评分须在 0 到 5 之间");
+    ensure!(
+        !ids.is_empty(),
+        "{}",
+        i18n_err::msg("cmd.noProjectsSelected", "No projects selected")
+    );
+    ensure!(
+        patch.rating.unwrap_or(0) <= 5,
+        "{}",
+        i18n_err::msg("cmd.invalidRating", "Rating must be between 0 and 5")
+    );
     ensure!(
         patch.note.as_deref().unwrap_or("").chars().count() <= 4000,
-        "备注最多 4000 个字符"
+        "{}",
+        i18n_err::msg("cmd.noteTooLong", "Notes can be at most 4,000 characters")
     );
     let replacement = patch.tags.as_deref().map(normalized_tags).transpose()?;
     let add = normalized_tags(patch.add_tags.as_deref().unwrap_or_default())?;
@@ -168,7 +182,12 @@ pub(crate) fn patch_many(
             .projects
             .iter_mut()
             .find(|p| &p.id == id)
-            .context("项目不在缓存中，请刷新")?;
+            .ok_or_else(|| {
+                anyhow::anyhow!(i18n_err::msg(
+                    "cmd.projectNotInCache",
+                    "Project is not in the cache; refresh first"
+                ))
+            })?;
         if let Some(tags) = &replacement {
             p.meta.tags.clone_from(tags);
         }
@@ -178,7 +197,11 @@ pub(crate) fn patch_many(
             }
         }
         p.meta.tags.retain(|t| !remove.contains(t));
-        ensure!(p.meta.tags.len() <= 30, "每个项目最多 30 个标签");
+        ensure!(
+            p.meta.tags.len() <= 30,
+            "{}",
+            i18n_err::msg("cmd.tooManyTags", "Each project can have at most 30 tags")
+        );
         if let Some(note) = &patch.note {
             p.meta.note.clone_from(note)
         }
@@ -204,7 +227,12 @@ pub(crate) fn patch_many(
 pub(crate) fn patch_one(s: &Store, id: &str, patch: MetaPatch) -> Result<ProjectRecord> {
     patch_many(s, &[id.to_owned()], patch)?
         .pop()
-        .context("项目不在缓存中")
+        .ok_or_else(|| {
+            anyhow::anyhow!(i18n_err::msg(
+                "cmd.projectNotInCache",
+                "Project is not in the cache; refresh first"
+            ))
+        })
 }
 #[tauri::command]
 pub async fn update_project_meta(project_id: String, patch: MetaPatch) -> Reply<ProjectRecord> {
@@ -225,10 +253,16 @@ pub(crate) fn readme(s: &Store, id: &str) -> Result<String> {
         .projects
         .into_iter()
         .find(|p| p.id == id)
-        .context("项目不在缓存中")?;
+        .ok_or_else(|| {
+            anyhow::anyhow!(i18n_err::msg(
+                "cmd.projectNotInCache",
+                "Project is not in the cache; refresh first"
+            ))
+        })?;
     ensure!(
         p.path.canonicalize()? == p.path,
-        "项目路径已变化，请重新扫描"
+        "{}",
+        i18n_err::msg("cmd.projectPathChanged", "Project path changed; scan again")
     );
     let mut names = vec![];
     for entry in std::fs::read_dir(&p.path)? {
@@ -258,11 +292,16 @@ pub async fn set_project_category(project_id: String, category: Category) -> Rep
     work(move |s| set_category(&s, &project_id, category)).await
 }
 
-async fn analyze(ids: Vec<String>) -> Result<Vec<ProjectRecord>> {
+fn resolved_locale(locale: Option<&str>, config: &AppConfig) -> &'static str {
+    normalize_locale(locale).unwrap_or_else(|| config.locale.resolved())
+}
+
+async fn analyze(ids: Vec<String>, locale: Option<String>) -> Result<Vec<ProjectRecord>> {
     let _guard = WRITER.lock().await;
     let s = Store::local()?;
     let mut report = s.cache()?;
     let c = s.config()?;
+    let lang = resolved_locale(locale.as_deref(), &c);
     let key = s.key(&c.ai)?;
     let mut result = vec![];
     for project_id in ids {
@@ -270,24 +309,35 @@ async fn analyze(ids: Vec<String>) -> Result<Vec<ProjectRecord>> {
             .projects
             .iter_mut()
             .find(|p| p.id == project_id)
-            .context("项目不在缓存中")?;
-        p.ai = Some(ai::analyze(&c.ai, key.as_deref(), p).await?);
+            .ok_or_else(|| {
+                anyhow::anyhow!(i18n_err::msg(
+                    "cmd.projectNotInCache",
+                    "Project is not in the cache; refresh first"
+                ))
+            })?;
+        p.ai = Some(ai::analyze(&c.ai, key.as_deref(), p, lang).await?);
         result.push(p.clone());
         s.update(&report)?;
     }
     Ok(result)
 }
 #[tauri::command]
-pub async fn analyze_project(project_id: String) -> Reply<ProjectRecord> {
-    analyze(vec![project_id])
+pub async fn analyze_project(
+    project_id: String,
+    locale: Option<String>,
+) -> Reply<ProjectRecord> {
+    analyze(vec![project_id], locale)
         .await
         .map_err(error)?
         .pop()
-        .ok_or_else(|| "项目不存在".into())
+        .ok_or_else(|| i18n_err::msg("cmd.projectNotFound", "Project not found"))
 }
 #[tauri::command]
-pub async fn analyze_projects(project_ids: Vec<String>) -> Reply<Vec<ProjectRecord>> {
-    analyze(project_ids).await.map_err(error)
+pub async fn analyze_projects(
+    project_ids: Vec<String>,
+    locale: Option<String>,
+) -> Reply<Vec<ProjectRecord>> {
+    analyze(project_ids, locale).await.map_err(error)
 }
 #[tauri::command]
 pub async fn export_ai_briefs(path: PathBuf, project_ids: Option<Vec<String>>) -> Reply<usize> {
@@ -299,14 +349,16 @@ pub async fn export_ai_briefs(path: PathBuf, project_ids: Option<Vec<String>>) -
                     .any(|c| matches!(c, std::path::Component::ParentDir))
                 && path.extension().is_some_and(|s| s == "json")
                 && !path.try_exists()?,
-            "请选择新的 .json 文件"
+            "{}",
+            i18n_err::msg("cmd.invalidExportPath", "Choose a new .json file")
         );
+        let lang = s.config()?.locale.resolved();
         let rows = s
             .cache()?
             .projects
             .iter()
             .filter(|p| project_ids.as_ref().is_none_or(|ids| ids.contains(&p.id)))
-            .map(ai::brief)
+            .map(|p| ai::brief_for_locale(p, lang))
             .collect::<Result<Vec<_>>>()?;
         let mut file = std::fs::File::create_new(path)?;
         serde_json::to_writer_pretty(&mut file, &rows)?;
@@ -459,7 +511,7 @@ pub fn detect_ides() -> Reply<Vec<IdeInfo>> {
 fn open(args: &[&str], path: PathBuf) -> Reply<()> {
     let dir = path.canonicalize().map_err(error)?;
     if !dir.is_dir() && !(args == ["-R"] && dir.is_file()) {
-        return Err("请选择项目目录".into());
+        return Err(i18n_err::msg("cmd.chooseProjectDir", "Choose a project folder"));
     }
     if !Command::new("/usr/bin/open")
         .args(args)
@@ -468,7 +520,7 @@ fn open(args: &[&str], path: PathBuf) -> Reply<()> {
         .map_err(error)?
         .success()
     {
-        return Err("macOS 打开失败".into());
+        return Err(i18n_err::msg("cmd.macosOpenFailed", "Failed to open with macOS"));
     }
     Ok(())
 }
@@ -485,8 +537,12 @@ pub fn open_in_ide(path: PathBuf, ide: String) -> Reply<()> {
     let app = detect_ides()?
         .into_iter()
         .find(|i| i.name == ide)
-        .ok_or("未检测到该 IDE")?;
-    open(&["-a", app.path.to_str().ok_or("IDE 路径无效")?], path)
+        .ok_or_else(|| i18n_err::msg("cmd.ideNotFound", "IDE not detected"))?;
+    let app_path = app
+        .path
+        .to_str()
+        .ok_or_else(|| i18n_err::msg("cmd.invalidIdePath", "Invalid IDE path"))?;
+    open(&["-a", app_path], path)
 }
 #[tauri::command]
 pub fn open_privacy_settings() -> Reply<()> {
@@ -495,7 +551,10 @@ pub fn open_privacy_settings() -> Reply<()> {
         .status()
         .map_err(error)?;
     if !status.success() {
-        return Err("无法打开隐私设置".into());
+        return Err(i18n_err::msg(
+            "cmd.privacyOpenFailed",
+            "Unable to open Privacy Settings",
+        ));
     }
     Ok(())
 }
@@ -511,10 +570,11 @@ fn apply_ai_category(ai_slot: &mut Option<AiAssessment>, category: Category) {
             summary: String::new(),
             category,
             recommended_action: Recommendation::Keep,
-            reason: "手动分类".into(),
+            reason: "Manual category".into(),
             confidence: 1.0,
             analyzed_at: now(),
             provider: "manual".into(),
+            locale: None,
         });
     }
 }
@@ -524,11 +584,20 @@ pub(crate) fn patch_github_many(
     ids: &[String],
     patch: MetaPatch,
 ) -> Result<Vec<GithubRepoRecord>> {
-    ensure!(!ids.is_empty(), "未选择仓库");
-    ensure!(patch.rating.unwrap_or(0) <= 5, "评分须在 0 到 5 之间");
+    ensure!(
+        !ids.is_empty(),
+        "{}",
+        i18n_err::msg("cmd.noReposSelected", "No repositories selected")
+    );
+    ensure!(
+        patch.rating.unwrap_or(0) <= 5,
+        "{}",
+        i18n_err::msg("cmd.invalidRating", "Rating must be between 0 and 5")
+    );
     ensure!(
         patch.note.as_deref().unwrap_or("").chars().count() <= 4000,
-        "备注最多 4000 个字符"
+        "{}",
+        i18n_err::msg("cmd.noteTooLong", "Notes can be at most 4,000 characters")
     );
     let replacement = patch.tags.as_deref().map(normalized_tags).transpose()?;
     let add = normalized_tags(patch.add_tags.as_deref().unwrap_or_default())?;
@@ -541,7 +610,12 @@ pub(crate) fn patch_github_many(
             .repos
             .iter_mut()
             .find(|r| &r.id == id)
-            .context("仓库不在缓存中，请先同步 GitHub")?;
+            .ok_or_else(|| {
+                anyhow::anyhow!(i18n_err::msg(
+                    "cmd.repoNotInCacheSync",
+                    "Repository is not in the cache; sync GitHub first"
+                ))
+            })?;
         if let Some(tags) = &replacement {
             r.meta.tags.clone_from(tags);
         }
@@ -551,7 +625,11 @@ pub(crate) fn patch_github_many(
             }
         }
         r.meta.tags.retain(|t| !remove.contains(t));
-        ensure!(r.meta.tags.len() <= 30, "每个仓库最多 30 个标签");
+        ensure!(
+            r.meta.tags.len() <= 30,
+            "{}",
+            i18n_err::msg("cmd.tooManyRepoTags", "Each repository can have at most 30 tags")
+        );
         if let Some(note) = &patch.note {
             r.meta.note.clone_from(note);
         }
@@ -597,7 +675,12 @@ pub async fn update_github_repo_meta(repo_id: String, patch: MetaPatch) -> Reply
     work(move |s| {
         patch_github_many(&s, &[repo_id], patch)?
             .pop()
-            .context("仓库不在缓存中")
+            .ok_or_else(|| {
+                anyhow::anyhow!(i18n_err::msg(
+                    "cmd.repoNotInCache",
+                    "Repository is not in the cache"
+                ))
+            })
     })
     .await
 }
@@ -611,12 +694,13 @@ pub async fn batch_update_github_repo_meta(
     work(move |s| patch_github_many(&s, &repo_ids, patch)).await
 }
 
-async fn analyze_github(ids: Vec<String>) -> Result<Vec<GithubRepoRecord>> {
+async fn analyze_github(ids: Vec<String>, locale: Option<String>) -> Result<Vec<GithubRepoRecord>> {
     let _guard = WRITER.lock().await;
     let s = Store::local()?;
     let mut inv = s.github_cache()?;
     github_repos::refresh_local_links(&s, &mut inv);
     let c = s.config()?;
+    let lang = resolved_locale(locale.as_deref(), &c);
     let key = s.key(&c.ai)?;
     let mut result = vec![];
     for repo_id in ids {
@@ -624,12 +708,23 @@ async fn analyze_github(ids: Vec<String>) -> Result<Vec<GithubRepoRecord>> {
             .repos
             .iter()
             .position(|r| r.id == repo_id)
-            .context("仓库不在缓存中，请先同步 GitHub")?;
+            .ok_or_else(|| {
+                anyhow::anyhow!(i18n_err::msg(
+                    "cmd.repoNotInCacheSync",
+                    "Repository is not in the cache; sync GitHub first"
+                ))
+            })?;
         let nwo = inv.repos[idx].name_with_owner.clone();
         let readme = tauri::async_runtime::spawn_blocking(move || github_repos::fetch_readme(&nwo))
             .await??;
-        let assessment =
-            github_repos::analyze_repo(&c.ai, key.as_deref(), &inv.repos[idx], &readme).await?;
+        let assessment = github_repos::analyze_repo(
+            &c.ai,
+            key.as_deref(),
+            &inv.repos[idx],
+            &readme,
+            lang,
+        )
+        .await?;
         inv.repos[idx].ai = Some(assessment);
         result.push(inv.repos[idx].clone());
         s.save_github_cache(&inv)?;
@@ -638,17 +733,23 @@ async fn analyze_github(ids: Vec<String>) -> Result<Vec<GithubRepoRecord>> {
 }
 
 #[tauri::command]
-pub async fn analyze_github_repo(repo_id: String) -> Reply<GithubRepoRecord> {
-    analyze_github(vec![repo_id])
+pub async fn analyze_github_repo(
+    repo_id: String,
+    locale: Option<String>,
+) -> Reply<GithubRepoRecord> {
+    analyze_github(vec![repo_id], locale)
         .await
         .map_err(error)?
         .pop()
-        .ok_or_else(|| "仓库不存在".into())
+        .ok_or_else(|| i18n_err::msg("cmd.repoNotFound", "Repository not found"))
 }
 
 #[tauri::command]
-pub async fn analyze_github_repos(repo_ids: Vec<String>) -> Reply<Vec<GithubRepoRecord>> {
-    analyze_github(repo_ids).await.map_err(error)
+pub async fn analyze_github_repos(
+    repo_ids: Vec<String>,
+    locale: Option<String>,
+) -> Reply<Vec<GithubRepoRecord>> {
+    analyze_github(repo_ids, locale).await.map_err(error)
 }
 
 #[tauri::command]
@@ -660,7 +761,12 @@ pub async fn set_github_repo_archived(repo_id: String, archived: bool) -> Reply<
             .repos
             .iter_mut()
             .find(|r| r.id == repo_id)
-            .context("仓库不在缓存中，请先同步 GitHub")?;
+            .ok_or_else(|| {
+                anyhow::anyhow!(i18n_err::msg(
+                    "cmd.repoNotInCacheSync",
+                    "Repository is not in the cache; sync GitHub first"
+                ))
+            })?;
         github_repos::set_archived(&r.name_with_owner, archived)?;
         r.is_archived = archived;
         let updated = r.clone();
@@ -682,7 +788,12 @@ pub async fn set_github_repo_visibility(
             .repos
             .iter_mut()
             .find(|r| r.id == repo_id)
-            .context("仓库不在缓存中，请先同步 GitHub")?;
+            .ok_or_else(|| {
+                anyhow::anyhow!(i18n_err::msg(
+                    "cmd.repoNotInCacheSync",
+                    "Repository is not in the cache; sync GitHub first"
+                ))
+            })?;
         github_repos::set_visibility(&r.name_with_owner, is_private)?;
         r.is_private = is_private;
         let updated = r.clone();
@@ -701,7 +812,12 @@ pub async fn clone_github_repo(repo_id: String, category: Category) -> Reply<Pat
             .repos
             .iter()
             .find(|r| r.id == repo_id)
-            .context("仓库不在缓存中，请先同步 GitHub")?;
+            .ok_or_else(|| {
+                anyhow::anyhow!(i18n_err::msg(
+                    "cmd.repoNotInCacheSync",
+                    "Repository is not in the cache; sync GitHub first"
+                ))
+            })?;
         github_repos::clone_repo(&s, &r.name_with_owner, category)
     })
     .await
@@ -741,16 +857,20 @@ pub async fn delete_github_repo(repo_id: String, confirm_nwo: String) -> Reply<A
 
 #[tauri::command]
 pub fn open_external_url(url: String) -> Reply<()> {
-    let parsed = reqwest::Url::parse(&url).map_err(|_| "无效的链接地址".to_owned())?;
+    let parsed = reqwest::Url::parse(&url)
+        .map_err(|_| i18n_err::msg("cmd.invalidUrl", "Invalid link URL"))?;
     if !matches!(parsed.scheme(), "https" | "http") {
-        return Err("仅允许打开 http:// 或 https:// 链接".into());
+        return Err(i18n_err::msg(
+            "cmd.urlSchemeNotAllowed",
+            "Only http:// or https:// links are allowed",
+        ));
     }
     let status = Command::new("/usr/bin/open")
         .arg(parsed.as_str())
         .status()
         .map_err(error)?;
     if !status.success() {
-        return Err("打开浏览器失败".into());
+        return Err(i18n_err::msg("cmd.browserOpenFailed", "Failed to open browser"));
     }
     Ok(())
 }

@@ -1,5 +1,5 @@
-use crate::models::*;
-use anyhow::{ensure, Context, Result};
+use crate::{i18n_err, models::*};
+use anyhow::{ensure, Result};
 use serde::de::DeserializeOwned;
 use std::{
     collections::BTreeMap,
@@ -102,6 +102,7 @@ pub fn defaults_with_owners(home: &Path, my_git_owners: Vec<String>) -> AppConfi
         target_dir: home.join("CodeWorkspace"),
         mode: Mode::Unified,
         my_git_owners,
+        locale: Locale::default(),
         ai: AiConfig {
             provider: Provider::Deepseek,
             base_url: "https://api.deepseek.com".into(),
@@ -121,18 +122,26 @@ pub fn validate(c: &AppConfig) -> Result<()> {
     for root in &c.scan_roots {
         ensure!(
             (1..=4).contains(&root.depth) && valid(&root.path),
-            "扫描路径或深度无效"
+            "{}",
+            i18n_err::msg("store.invalidScanRoot", "Invalid scan root path or depth")
         );
     }
-    ensure!(valid(&c.target_dir), "归档路径必须为绝对路径");
+    ensure!(
+        valid(&c.target_dir),
+        "{}",
+        i18n_err::msg("store.invalidTargetDir", "Archive target must be an absolute path")
+    );
     for rule in &c.artifact_rules {
         ensure!(
             Path::new(&rule.name).file_name() == Some(rule.name.as_ref())
                 && !rule.name.eq_ignore_ascii_case(".git"),
-            "无效产物规则"
+            "{}",
+            i18n_err::msg("store.invalidArtifactRule", "Invalid artifact rule")
         );
     }
-    let url = reqwest::Url::parse(&c.ai.base_url).map_err(|_| anyhow::anyhow!("无效 API 地址"))?;
+    let url = reqwest::Url::parse(&c.ai.base_url).map_err(|_| {
+        anyhow::anyhow!(i18n_err::msg("store.invalidApiUrl", "Invalid API URL"))
+    })?;
     ensure!(
         url.username().is_empty()
             && url.password().is_none()
@@ -141,9 +150,17 @@ pub fn validate(c: &AppConfig) -> Result<()> {
             && (url.scheme() == "https"
                 || url.scheme() == "http"
                     && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))),
-        "API 地址须使用 HTTPS 或本机 HTTP，不允许凭据和查询参数"
+        "{}",
+        i18n_err::msg(
+            "store.insecureApiUrl",
+            "API URL must use HTTPS or local HTTP without credentials or query parameters"
+        )
     );
-    ensure!(!c.ai.model.trim().is_empty(), "需要模型名");
+    ensure!(
+        !c.ai.model.trim().is_empty(),
+        "{}",
+        i18n_err::msg("store.modelRequired", "Model name is required")
+    );
     crate::git_inspector::normalize_owners(&c.my_git_owners)?;
     Ok(())
 }
@@ -156,9 +173,9 @@ fn load<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     }
 }
 pub fn atomic(path: &Path, data: &[u8]) -> Result<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("无效文件路径"))?;
+    let parent = path.parent().ok_or_else(|| {
+        anyhow::anyhow!(i18n_err::msg("store.invalidPath", "Invalid file path"))
+    })?;
     fs::create_dir_all(parent)?;
     let mut tmp = NamedTempFile::new_in(parent)?;
     tmp.write_all(data)?;
@@ -169,7 +186,9 @@ pub fn atomic(path: &Path, data: &[u8]) -> Result<()> {
 
 impl Store {
     pub fn local() -> Result<Self> {
-        let home = std::env::home_dir().ok_or_else(|| anyhow::anyhow!("无法定位主目录"))?;
+        let home = std::env::home_dir().ok_or_else(|| {
+            anyhow::anyhow!(i18n_err::msg("store.homeNotFound", "Unable to locate home directory"))
+        })?;
         Ok(Self {
             dir: home.join("Library/Application Support").join(SERVICE),
             home,
@@ -213,7 +232,11 @@ impl Store {
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW)
             .open(self.dir.join("actions-log.jsonl"))?;
-        ensure!(f.metadata()?.is_file(), "日志路径不是常规文件");
+        ensure!(
+            f.metadata()?.is_file(),
+            "{}",
+            i18n_err::msg("store.auditNotFile", "Audit log path is not a regular file")
+        );
         Ok(f)
     }
     pub fn append(&self, log: &ActionLogEntry) -> Result<()> {
@@ -249,13 +272,19 @@ impl Store {
     }
 
     pub fn set_key(&self, ai: &AiConfig, value: Option<String>) -> Result<()> {
-        let account = key_account(ai).context("Ollama 无需 API Key")?;
+        let account = key_account(ai).ok_or_else(|| {
+            anyhow::anyhow!(i18n_err::msg("store.ollamaNoKey", "Ollama does not need an API key"))
+        })?;
         let path = self.dir.join("secrets.json");
         let mut secrets = read_secrets(&path)?;
         match value {
             Some(key) => {
                 let key = key.trim();
-                ensure!(!key.is_empty(), "密钥不能为空");
+                ensure!(
+                    !key.is_empty(),
+                    "{}",
+                    i18n_err::msg("store.emptyKey", "API key cannot be empty")
+                );
                 secrets.insert(account, key.to_owned());
             }
             None => {
@@ -289,6 +318,9 @@ fn key_account(ai: &AiConfig) -> Option<String> {
             "openai_compatible:{}",
             ai.base_url.trim_end_matches('/')
         )),
+        Provider::Openai => Some("openai".into()),
+        Provider::Anthropic => Some("anthropic".into()),
+        Provider::Openrouter => Some("openrouter".into()),
         Provider::Ollama => None,
     }
 }
@@ -301,19 +333,32 @@ fn read_secrets(path: &Path) -> Result<BTreeMap<String, String>> {
     {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
-        Err(e) => return Err(e).context("无法打开本机密钥文件，请检查文件权限及符号链接"),
+        Err(_) => {
+            return Err(anyhow::anyhow!(i18n_err::msg(
+                "store.secretsOpen",
+                "Unable to open the local secrets file; check permissions and symlinks"
+            )))
+        }
     };
     let metadata = file.metadata()?;
     ensure!(
         metadata.is_file() && metadata.nlink() == 1,
-        "密钥文件必须是独立的常规文件"
+        "{}",
+        i18n_err::msg(
+            "store.secretsNotRegular",
+            "The secrets file must be an independent regular file"
+        )
     );
     if metadata.mode() & 0o7777 != 0o600 {
         file.set_permissions(Permissions::from_mode(0o600))?;
     }
     // A serde type error can quote the invalid value, so keep it out of IPC errors.
-    serde_json::from_reader(BufReader::new(file))
-        .map_err(|_| anyhow::anyhow!("无法读取 secrets.json，请检查密钥文件格式"))
+    serde_json::from_reader(BufReader::new(file)).map_err(|_| {
+        anyhow::anyhow!(i18n_err::msg(
+            "store.secretsFormat",
+            "Unable to read secrets.json; check the file format"
+        ))
+    })
 }
 
 pub fn view(c: AppConfig, has_api_key: bool) -> AppConfig<AiConfigView> {
@@ -324,6 +369,7 @@ pub fn view(c: AppConfig, has_api_key: bool) -> AppConfig<AiConfigView> {
         artifact_rules: c.artifact_rules,
         ignored_paths: c.ignored_paths,
         my_git_owners: c.my_git_owners,
+        locale: c.locale,
         ai: AiConfigView {
             config: c.ai,
             has_api_key,

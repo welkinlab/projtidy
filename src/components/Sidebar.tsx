@@ -1,4 +1,5 @@
 import { useState, type DragEvent, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   ArrowDownToLine,
   Boxes,
@@ -29,6 +30,7 @@ import {
   UserCheck,
 } from 'lucide-react'
 import { useWorkspace } from '../lib/workspace'
+import { translate } from '../i18n'
 import { byGroup, colors, entries } from '../lib/format'
 import {
   ageBuckets,
@@ -39,7 +41,7 @@ import {
   mime,
   originFolders,
   sizeBuckets,
-  smart,
+  smartOptions,
   titleOf,
 } from '../lib/library'
 import type { MetaPatch, Target, View } from '../types'
@@ -70,6 +72,7 @@ const originIcons = {
   unknown: Globe,
 }
 export function Sidebar() {
+  const { t } = useTranslation()
   const {
     view,
     target,
@@ -92,7 +95,7 @@ export function Sidebar() {
   } = useWorkspace()
   const [over, setOver] = useState('')
   const roots = byGroup(projects, (p) => p.rootLabel)
-  function drop(e: DragEvent, t: Target) {
+  function drop(e: DragEvent, targetNext: Target) {
     e.preventDefault()
     setOver('')
     if (!e.dataTransfer.types.includes(mime) || busy) return
@@ -104,35 +107,39 @@ export function Sidebar() {
     }
     if (!Array.isArray(ids) || !ids.length || !ids.every((id) => projects.some((p) => p.id === id)))
       return
-    const patch: MetaPatch = t.category ? { category: t.category } : { addTags: [t.tag!] }
+    const patch: MetaPatch = targetNext.category ? { category: targetNext.category } : { addTags: [targetNext.tag!] }
+    const label = titleOf(targetNext)
     void edit(
       ids,
       patch,
-      '已将 ' +
-        ids.length +
-        ' 个项目' +
-        (t.category ? '归类为 ' : '打标为 ') +
-        titleOf(t) +
-        '（未移动物理文件）',
+      targetNext.category
+        ? t('common:sidebar.dropCategory', { count: ids.length, label })
+        : t('common:sidebar.dropTag', { count: ids.length, label }),
       true,
     )
   }
-  function item(icon: ReactNode, t: Target = {}, count?: number, section: View = 'projects') {
-    const label = section === 'overview' ? '空间总览' : titleOf(t)
+  function item(icon: ReactNode, targetNext: Target = {}, count?: number, section: View = 'projects') {
+    const label = section === 'overview' ? t('common:views.overview') : titleOf(targetNext)
     const hit =
       view === section &&
       ['category', 'origin', 'age', 'size', 'tag', 'root', 'preset', 'tab', 'smart'].every(
-        (k) => target[k as keyof Target] === t[k as keyof Target],
+        (k) => target[k as keyof Target] === targetNext[k as keyof Target],
       )
-    const accept = !!(t.category || t.tag)
-    const tooltip = t.smart === 'heavy' ? label + ' · 可释放空间 >100 MB' : label
+    const accept = !!(targetNext.category || targetNext.tag)
+    const tooltip =
+      targetNext.smart === 'heavy'
+        ? t('common:sidebar.smartHeavyTooltip', { label })
+        : label
+    const title = accept
+      ? t(targetNext.tag ? 'common:sidebar.dropHintTag' : 'common:sidebar.dropHintCategory', { label })
+      : tooltip
     return (
       <button
         key={label}
         className={'tree-item ' + (over === label ? 'drop-target' : '')}
         aria-current={hit ? 'page' : undefined}
-        title={accept ? label + ' · 拖放到此处，仅更新' + (t.tag ? '标签' : '分类') : tooltip}
-        onClick={() => go(section, t)}
+        title={title}
+        onClick={() => go(section, targetNext)}
         onDragOver={(e) => {
           if (accept && !busy && e.dataTransfer.types.includes(mime)) {
             e.preventDefault()
@@ -143,22 +150,26 @@ export function Sidebar() {
         onDragLeave={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver('')
         }}
-        onDrop={accept ? (e) => drop(e, t) : undefined}
+        onDrop={accept ? (e) => drop(e, targetNext) : undefined}
       >
         {icon}
         <span className="ellipsis">
-          {t.tag
-            ? t.tag
-            : t.age
-              ? ageBuckets.find(([k]) => k === t.age)?.[1] || label
-              : t.size
-                ? sizeBuckets.find(([k]) => k === t.size)?.[1] || label
+          {targetNext.tag
+            ? targetNext.tag
+            : targetNext.age
+              ? ageBuckets().find(([k]) => k === targetNext.age)?.[1] || label
+              : targetNext.size
+                ? sizeBuckets().find(([k]) => k === targetNext.size)?.[1] || label
                 : label}
         </span>
         {count !== undefined && <b>{count}</b>}
       </button>
     )
   }
+  const phase =
+    progress?.phase === 'discover'
+      ? t('common:sidebar.phaseDiscover')
+      : t('common:sidebar.phaseMeasure')
   return (
     <aside className="rail">
       <div data-tauri-drag-region className="traffic" />
@@ -167,8 +178,8 @@ export function Sidebar() {
         ProjTidy
         <button
           className="icon"
-          aria-label="重新扫描"
-          title="重新扫描（只读）"
+          aria-label={t('common:sidebar.rescan')}
+          title={t('common:sidebar.rescanTitle')}
           disabled={!!busy || !config}
           onClick={scan}
         >
@@ -179,12 +190,16 @@ export function Sidebar() {
         <div className="scan-status">
           <progress max={progress.total || 1} value={progress.total ? progress.completed : undefined} />
           <p className="ellipsis">
-            {progress.phase === 'discover' ? '探测目录' : '统计项目'} · {progress.completed}/
-            {progress.total} {progress.current}
+            {t('common:sidebar.scanStatus', {
+              phase,
+              completed: progress.completed,
+              total: progress.total,
+              current: progress.current,
+            })}
           </p>
         </div>
       )}
-      <nav className="scroll" aria-label="项目资产库">
+      <nav className="scroll" aria-label={t('common:sidebar.projectLibrary')}>
         {item(<Boxes />, {}, projects.length)}
         {item(<Inbox />, { preset: 'unclassified' }, projects.filter((p) => !p.ai).length)}
         {item(<ChartPie />, {}, undefined, 'overview')}
@@ -193,15 +208,15 @@ export function Sidebar() {
         <button
           className="tree-item"
           aria-current={view === 'github' ? 'page' : undefined}
-          title="GitHub 云端仓库资产库"
+          title={t('common:sidebar.githubTitle')}
           onClick={() => go('github')}
         >
           <Cloud />
-          <span className="ellipsis">GitHub 仓库</span>
+          <span className="ellipsis">{t('common:sidebar.githubRepos')}</span>
           <b>{githubInventory.syncedAt || githubInventory.repos.length ? githubInventory.repos.length : '—'}</b>
         </button>
-        <Branch name="分类文件夹">
-          {folders.map(([category]) =>
+        <Branch name={t('common:sidebar.folders')}>
+          {folders().map(([category]) =>
             item(
               <Folder
                 className="category-folder"
@@ -213,8 +228,8 @@ export function Sidebar() {
             ),
           )}
         </Branch>
-        <Branch name="仓库归属">
-          {originFolders.map(([origin]) => {
+        <Branch name={t('common:sidebar.origins')}>
+          {originFolders().map(([origin]) => {
             const Icon = originIcons[origin]
             return item(
               <Icon className={origin === 'own' ? '' : 'origin-icon ' + origin} />,
@@ -223,8 +238,8 @@ export function Sidebar() {
             )
           })}
         </Branch>
-        <Branch name="最后修改">
-          {ageBuckets.map(([age]) =>
+        <Branch name={t('common:sidebar.modified')}>
+          {ageBuckets().map(([age]) =>
             item(
               <Clock3 />,
               { age },
@@ -232,8 +247,8 @@ export function Sidebar() {
             ),
           )}
         </Branch>
-        <Branch name="文件大小">
-          {sizeBuckets.map(([size]) =>
+        <Branch name={t('common:sidebar.size')}>
+          {sizeBuckets().map(([size]) =>
             item(
               <HardDrive />,
               { size },
@@ -241,8 +256,8 @@ export function Sidebar() {
             ),
           )}
         </Branch>
-        <Branch name="智能文件夹">
-          {entries(smart).map(([key]) => {
+        <Branch name={t('common:sidebar.smart')}>
+          {smartOptions().map(([key]) => {
             const Icon = smartIcons[key]
             return item(
               <Icon />,
@@ -256,21 +271,21 @@ export function Sidebar() {
             onClick={() => setModal(true)}
           >
             <Layers3 />
-            待执行队列<b className={queue.length ? 'pending' : ''}>{queue.length}</b>
+            {t('common:sidebar.queue')}<b className={queue.length ? 'pending' : ''}>{queue.length}</b>
           </button>
         </Branch>
-        <Branch name="来源目录">
+        <Branch name={t('common:sidebar.roots')}>
           {roots.length ? (
             roots.map(([root, list]) => item(<FolderClosed />, { root }, list.length))
           ) : (
-            <small>扫描后显示来源目录</small>
+            <small>{t('common:sidebar.rootsEmpty')}</small>
           )}
         </Branch>
-        <Branch name="标签">
+        <Branch name={t('common:sidebar.tags')}>
           {tagCounts.length ? (
             tagCounts.map(({ tag, count }) => item(<Hash />, { tag }, count))
           ) : (
-            <small>在检查器中添加标签</small>
+            <small>{t('common:sidebar.tagsEmpty')}</small>
           )}
         </Branch>
       </nav>
@@ -279,31 +294,33 @@ export function Sidebar() {
           <button
             className="tree-item"
             aria-current={view === 'history' ? 'page' : undefined}
+            title={t('common:sidebar.history')}
             onClick={() => go('history')}
           >
             <History />
-            操作日志
+            <span className="ellipsis">{t('common:sidebar.history')}</span>
           </button>
           <button
             className="tree-item"
             aria-current={view === 'settings' ? 'page' : undefined}
+            title={t('common:sidebar.settings')}
             onClick={() => go('settings')}
           >
             <Settings2 />
-            设置与 AI
+            <span className="ellipsis">{t('common:sidebar.settings')}</span>
           </button>
         </div>
-        <div className="segments">
-          {entries({ system: Monitor, light: Sun, dark: Moon }).map(([t, Icon]) => (
-            <button key={t} aria-pressed={theme === t} onClick={() => setTheme(t)}>
+        <div className="segments" role="group" aria-label={t('common:sidebar.themeGroup')}>
+          {entries({ system: Monitor, light: Sun, dark: Moon }).map(([themeKey, Icon]) => (
+            <button key={themeKey} aria-pressed={theme === themeKey} onClick={() => setTheme(themeKey)}>
               <Icon />
-              {{ system: '系统', light: '浅色', dark: '深色' }[t]}
+              {translate(`common:theme.${themeKey}`)}
             </button>
           ))}
         </div>
         <div className="row safety">
           <ShieldCheck />
-          废纸篓保护 · 预演优先
+          {t('common:sidebar.safety')}
         </div>
       </div>
     </aside>

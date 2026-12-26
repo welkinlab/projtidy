@@ -1,4 +1,5 @@
 use super::{clipped, database, metadata_text, private, ProjectRecord, Value};
+use crate::i18n_err;
 use anyhow::{ensure, Result};
 use std::{collections::BTreeSet, fs, path::Path, sync::LazyLock};
 
@@ -123,7 +124,8 @@ impl<'a> Sources<'a> {
                     .all(|dir| dir.symlink_metadata().is_ok_and(|m| m.is_dir()))
                 && root.canonicalize()? == root
                 && (p.identity.is_empty() || crate::models::identity(root)? == p.identity),
-            "项目路径已变更，请重新扫描"
+            "{}",
+            i18n_err::msg("ai.projectPathChanged", "Project path changed; scan again")
         );
         let mut sources = Self {
             root,
@@ -390,7 +392,7 @@ impl<'a> Sources<'a> {
         paths.into_iter().take(70).map(String::as_str).collect()
     }
 
-    fn doc_signals(&self) -> String {
+    fn doc_signals(&self, locale: &str) -> String {
         let mut readmes: Vec<_> = self
             .files
             .iter()
@@ -405,7 +407,11 @@ impl<'a> Sources<'a> {
                 }
             }
         }
-        let mut docs = vec!["[README 缺失或为默认模板]".to_string()];
+        let mut docs = vec![if locale == "zh-CN" {
+            "[README 缺失或为默认模板]".to_string()
+        } else {
+            "[README missing or default template]".to_string()
+        }];
         let extra = self
             .files
             .iter()
@@ -496,7 +502,13 @@ pub(crate) fn is_template_readme(text: &str) -> bool {
     .any(|s| lower.contains(s))
 }
 
+#[cfg(test)]
 pub(super) fn collect(p: &ProjectRecord) -> Result<String> {
+    collect_for_locale(p, "zh-CN")
+}
+
+pub(super) fn collect_for_locale(p: &ProjectRecord, locale: &str) -> Result<String> {
+    let zh = locale == "zh-CN";
     let sources = Sources::collect(p)?;
     let commits = p
         .git
@@ -507,16 +519,29 @@ pub(super) fn collect(p: &ProjectRecord) -> Result<String> {
         .map(|s| clipped(s, 64))
         .collect::<Vec<_>>()
         .join(" / ");
-    let header = format!(
-        "项目 {} 分组 {:?} 最近修改 {} Git 仓库 {} 未提交 {} 产物字节 {}\n提交 {}",
-        clipped(&redact(&p.name), 100),
-        p.source_group,
-        p.source_last_modified,
-        p.git.is_repo,
-        p.git.dirty_count.saturating_add(p.git.untracked_count),
-        p.artifact_bytes,
-        commits
-    );
+    let header = if zh {
+        format!(
+            "项目 {} 分组 {:?} 最近修改 {} Git 仓库 {} 未提交 {} 产物字节 {}\n提交 {}",
+            clipped(&redact(&p.name), 100),
+            p.source_group,
+            p.source_last_modified,
+            p.git.is_repo,
+            p.git.dirty_count.saturating_add(p.git.untracked_count),
+            p.artifact_bytes,
+            commits
+        )
+    } else {
+        format!(
+            "Project {} group {:?} last modified {} Git repo {} uncommitted {} artifact bytes {}\ncommits {}",
+            clipped(&redact(&p.name), 100),
+            p.source_group,
+            p.source_last_modified,
+            p.git.is_repo,
+            p.git.dirty_count.saturating_add(p.git.untracked_count),
+            p.artifact_bytes,
+            commits
+        )
+    };
     // Reserve space for each kind of evidence and redistribute unused capacity.
     let paths = sources.source_tree();
     let tree_reserve = paths
@@ -524,15 +549,24 @@ pub(super) fn collect(p: &ProjectRecord) -> Result<String> {
         .map(|path| path.chars().count() + 2)
         .sum::<usize>()
         .min(800);
-    let sections = [
-        ("应用与模块", sources.manifest_signals(), 680),
-        ("文档", sources.doc_signals(), 1000),
-        ("入口", sources.entry_snippets(), 1350),
-    ];
+    let sections = if zh {
+        [
+            ("应用与模块", sources.manifest_signals(), 680),
+            ("文档", sources.doc_signals(locale), 1000),
+            ("入口", sources.entry_snippets(), 1350),
+        ]
+    } else {
+        [
+            ("App & modules", sources.manifest_signals(), 680),
+            ("Docs", sources.doc_signals(locale), 1000),
+            ("Entry", sources.entry_snippets(), 1350),
+        ]
+    };
+    let paths_label = if zh { "\n源码路径 " } else { "\nSource paths " };
     let mut spare = 4800usize.saturating_sub(
         header.chars().count()
             + tree_reserve
-            + "\n源码路径 ".chars().count()
+            + paths_label.chars().count()
             + sections
                 .iter()
                 .map(|(label, text, reserve)| {
@@ -551,7 +585,7 @@ pub(super) fn collect(p: &ProjectRecord) -> Result<String> {
     }
     // Fit business paths first, then sort for readability without cutting names.
     let mut remaining =
-        4800usize.saturating_sub(result.chars().count() + "\n源码路径 ".chars().count());
+        4800usize.saturating_sub(result.chars().count() + paths_label.chars().count());
     let mut selected = Vec::new();
     for path in paths {
         let cost = path.chars().count() + if selected.is_empty() { 0 } else { 2 };
@@ -562,7 +596,7 @@ pub(super) fn collect(p: &ProjectRecord) -> Result<String> {
     }
     if !selected.is_empty() {
         selected.sort_unstable();
-        result.push_str("\n源码路径 ");
+        result.push_str(paths_label);
         result.push_str(&selected.join(", "));
     }
     Ok(clipped(&result, 4800))

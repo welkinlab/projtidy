@@ -6,6 +6,7 @@ import {
   type CSSProperties,
   type MouseEvent,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   AlertCircle,
   AlertTriangle,
@@ -50,8 +51,9 @@ import {
   Unlock,
   X,
 } from 'lucide-react'
+import i18n, { translate } from '../i18n'
 import type { Category, GithubRepoRecord, GithubSyncDiff, ProjectRecord, SyncStatus } from '../types'
-import { api } from '../lib/api'
+import { api, decodeIpcError } from '../lib/api'
 import {
   ago,
   bytes,
@@ -59,8 +61,10 @@ import {
   categories,
   colors,
   entries,
+  pushBlockedReason,
   quickSyncBadge,
   sum,
+  syncSummary,
   time,
   type QuickSyncBadge,
 } from '../lib/format'
@@ -75,14 +79,7 @@ import { Select } from './Select'
 type GhSortKey = 'pushed' | 'name' | 'size' | 'stars' | 'rating'
 type SortDir = 'asc' | 'desc'
 
-const ghSorting: Record<GhSortKey, string> = {
-  pushed: '最后推送',
-  name: '仓库名',
-  size: '远端体积',
-  stars: 'Star 数',
-  rating: '评分',
-}
-
+const ghSortKeys: GhSortKey[] = ['pushed', 'name', 'size', 'stars', 'rating']
 const ghDefaultDir: Record<GhSortKey, SortDir> = {
   pushed: 'desc',
   name: 'asc',
@@ -129,7 +126,7 @@ function repoPurposeInfo(r: GithubRepoRecord): {
   if (r.meta.note.trim()) return { text: r.meta.note.trim(), source: 'note' }
   if (r.ai?.summary.trim()) return { text: r.ai.summary.trim(), source: 'ai' }
   if (r.description.trim()) return { text: r.description.trim(), source: 'desc' }
-  return { text: '暂无描述 · 点 ✨ 分析 README 或右侧记备注', source: 'empty' }
+  return { text: i18n.t('github:purposeEmpty'), source: 'empty' }
 }
 function repoPurpose(r: GithubRepoRecord): string {
   return repoPurposeInfo(r).text
@@ -142,7 +139,7 @@ function compareGh(a: GithubRepoRecord, b: GithubRepoRecord, key: GhSortKey, dir
       diff = a.pushedAt - b.pushedAt
       break
     case 'name':
-      diff = a.nameWithOwner.localeCompare(b.nameWithOwner, 'zh-CN')
+      diff = a.nameWithOwner.localeCompare(b.nameWithOwner)
       break
     case 'size':
       diff = a.diskUsageBytes - b.diskUsageBytes
@@ -154,7 +151,7 @@ function compareGh(a: GithubRepoRecord, b: GithubRepoRecord, key: GhSortKey, dir
       diff = a.meta.rating - b.meta.rating
       break
   }
-  if (diff === 0) return a.nameWithOwner.localeCompare(b.nameWithOwner, 'zh-CN')
+  if (diff === 0) return a.nameWithOwner.localeCompare(b.nameWithOwner)
   return dir === 'asc' ? diff : -diff
 }
 
@@ -206,14 +203,18 @@ function GhBadges({
   compact?: boolean
   syncBadge?: QuickSyncBadge | null
 }) {
+  const { t } = useTranslation()
   return (
     <span className={'row wrap gh-badges' + (compact ? ' compact' : '')}>
       <span className={'gh-pill ' + (repo.isPrivate ? 'private' : 'public')}>
         {repo.isPrivate ? <Lock /> : <Globe />}
-        {repo.isPrivate ? '私有' : '公开'}
+        {repo.isPrivate ? t('github:badges.private') : t('github:badges.public')}
       </span>
       {repo.isFork && (
-        <span className="origin-badge fork" title={repo.parentNwo ? `源自 ${repo.parentNwo}` : 'Fork'}>
+        <span
+          className="origin-badge fork"
+          title={repo.parentNwo ? t('github:badges.forkedFrom', { parent: repo.parentNwo }) : t('github:badges.fork')}
+        >
           <GitFork />
           Fork
         </span>
@@ -221,7 +222,7 @@ function GhBadges({
       {repo.isArchived && (
         <span className="gh-pill archived">
           <Archive />
-          已归档
+          {t('github:badges.archived')}
         </span>
       )}
       {repo.localProjectIds.length > 0 &&
@@ -230,8 +231,8 @@ function GhBadges({
             {syncBadge.label}
           </span>
         ) : (
-          <span className="gh-pill local" title="已匹配到本地扫描项目">
-            已本地
+          <span className="gh-pill local" title={t('github:badges.localTitle')}>
+            {t('github:badges.local')}
           </span>
         ))}
     </span>
@@ -245,6 +246,7 @@ function GhSyncCard({
   repo: GithubRepoRecord
   localById: Map<string, ProjectRecord>
 }) {
+  const { t } = useTranslation()
   const { busy, pushGithubRepo, notify } = useWorkspace()
   const availableIds = repo.localProjectIds.filter((id) => localById.has(id))
   const [selectedLocalId, setSelectedLocalId] = useState(
@@ -274,11 +276,12 @@ function GhSyncCard({
       const result = await api.githubSyncDiff(repo.id, selectedLocalId, doFetch)
       setDiff(result)
       if (doFetch) {
-        notify({ text: `已刷新远端状态：${result.summary}` })
+        notify({ text: t('github:sync.refreshed', { summary: syncSummary(result) }) })
       }
     } catch (e) {
-      setErrorMsg(String(e))
-      if (doFetch) notify({ text: String(e), bad: true })
+      const message = decodeIpcError(e)
+      setErrorMsg(message)
+      if (doFetch) notify({ text: message, bad: true })
     } finally {
       setLoading(false)
       setFetching(false)
@@ -298,7 +301,7 @@ function GhSyncCard({
         if (active) setDiff(res)
       },
       (err) => {
-        if (active) setErrorMsg(String(err))
+        if (active) setErrorMsg(decodeIpcError(err))
       },
     ).finally(() => {
       if (active) setLoading(false)
@@ -330,7 +333,7 @@ function GhSyncCard({
       ? diff.behindCommits
       : diff.behindCommits.slice(0, 4)
     : []
-  const pushing = busy === '正在推送到云端'
+  const pushing = busy === 'pushGithub'
 
   return (
     <>
@@ -338,16 +341,16 @@ function GhSyncCard({
         <div className="row spread gh-sync-head">
           <h3>
             <GitBranch />
-            版本差异与推送
+            {t('github:sync.title')}
           </h3>
-          {diff?.fetched && <span className="ai-meta-pill">已 fetch</span>}
+          {diff?.fetched && <span className="ai-meta-pill">{t('github:sync.fetched')}</span>}
         </div>
 
         {repo.localProjectIds.length > 1 && (
           <div className="gh-local-picker">
-            <small className="muted">本地副本</small>
+            <small className="muted">{t('github:sync.localCopy')}</small>
             <Select
-              ariaLabel="选择本地副本"
+              ariaLabel={t('github:sync.chooseLocalCopy')}
               value={selectedLocalId}
               onChange={setSelectedLocalId}
               options={repo.localProjectIds.map((id) => {
@@ -365,7 +368,7 @@ function GhSyncCard({
         {loading && !diff ? (
           <div className="gh-sync-loading row">
             <LoaderCircle className="spin" />
-            <small className="muted">正在离线对比本地与云端版本…</small>
+            <small className="muted">{t('github:sync.loading')}</small>
           </div>
         ) : errorMsg && !diff ? (
           <div className="gh-sync-banner red">
@@ -377,15 +380,15 @@ function GhSyncCard({
             <div className={'gh-sync-banner ' + tone}>
               <StatusIcon />
               <div className="grow gh-sync-banner-text">
-                <p>{diff.summary}</p>
+                <p>{syncSummary(diff)}</p>
                 <small className="gh-sync-branch-map">
                   <span>
-                    本地 <code>{diff.branch || '游离 HEAD'}</code> ↔ 云端{' '}
-                    <code>{diff.defaultBranch || '—'}</code>
+                    {t('github:sync.local')} <code>{diff.branch || t('github:sync.detachedHead')}</code> ↔{' '}
+                    {t('github:sync.cloud')} <code>{diff.defaultBranch || '—'}</code>
                   </span>
                   {diff.upstream && (
                     <span>
-                      追踪 <code>{diff.upstream}</code>
+                      {t('github:sync.tracking')} <code>{diff.upstream}</code>
                     </span>
                   )}
                 </small>
@@ -399,37 +402,41 @@ function GhSyncCard({
                 <strong className={diff.aheadCount > 0 ? 'accent' : undefined}>
                   {diff.aheadCount}
                 </strong>
-                <small>领先</small>
+                <small>{t('github:sync.ahead')}</small>
               </div>
               <div>
                 <strong className={diff.behindCount > 0 ? 'amber' : undefined}>
                   {diff.behindCount}
                 </strong>
-                <small>落后</small>
+                <small>{t('github:sync.behind')}</small>
               </div>
               <div>
                 <strong className={worktreeTotal > 0 ? 'amber' : undefined}>
                   {worktreeTotal}
                 </strong>
-                <small>未提交</small>
+                <small>{t('github:sync.uncommitted')}</small>
               </div>
               <div>
                 <strong>{diff.stashCount}</strong>
-                <small>储藏</small>
+                <small>{t('github:sync.stash')}</small>
               </div>
             </div>
 
             {diff.aheadCommits.length > 0 && (
               <div className="gh-commit-section">
                 <div className="row spread">
-                  <small className="drawer-subhead">待推送提交 ({diff.aheadCount})</small>
+                  <small className="drawer-subhead">
+                    {t('github:sync.aheadCommits', { count: diff.aheadCount })}
+                  </small>
                   {diff.aheadCommits.length > 4 && (
                     <button
                       type="button"
                       className="link"
                       onClick={() => setExpandAhead((v) => !v)}
                     >
-                      {expandAhead ? '收起' : `展开 (${diff.aheadCommits.length})`}
+                      {expandAhead
+                        ? t('github:sync.collapse')
+                        : t('github:sync.expand', { count: diff.aheadCommits.length })}
                     </button>
                   )}
                 </div>
@@ -438,7 +445,7 @@ function GhSyncCard({
                     <li key={c.hash}>
                       <code className="commit-hash">{c.hash}</code>
                       <span className="grow ellipsis" title={c.subject}>
-                        {c.subject || '(无提交说明)'}
+                        {c.subject || t('github:sync.noCommitMessage')}
                       </span>
                       <small className="muted">{c.timestamp ? ago(c.timestamp) : ''}</small>
                     </li>
@@ -450,14 +457,18 @@ function GhSyncCard({
             {diff.behindCommits.length > 0 && (
               <div className="gh-commit-section">
                 <div className="row spread">
-                  <small className="drawer-subhead">云端领先提交 ({diff.behindCount})</small>
+                  <small className="drawer-subhead">
+                    {t('github:sync.behindCommits', { count: diff.behindCount })}
+                  </small>
                   {diff.behindCommits.length > 4 && (
                     <button
                       type="button"
                       className="link"
                       onClick={() => setExpandBehind((v) => !v)}
                     >
-                      {expandBehind ? '收起' : `展开 (${diff.behindCommits.length})`}
+                      {expandBehind
+                        ? t('github:sync.collapse')
+                        : t('github:sync.expand', { count: diff.behindCommits.length })}
                     </button>
                   )}
                 </div>
@@ -466,7 +477,7 @@ function GhSyncCard({
                     <li key={c.hash}>
                       <code className="commit-hash">{c.hash}</code>
                       <span className="grow ellipsis" title={c.subject}>
-                        {c.subject || '(无提交说明)'}
+                        {c.subject || t('github:sync.noCommitMessage')}
                       </span>
                       <small className="muted">{c.timestamp ? ago(c.timestamp) : ''}</small>
                     </li>
@@ -478,8 +489,8 @@ function GhSyncCard({
             {diff.changedFiles.length > 0 && (
               <details className="gh-changed-files">
                 <summary>
-                  <span>未提交文件 ({worktreeTotal})</span>
-                  <small className="muted">推送仅包含已提交 commit</small>
+                  <span>{t('github:sync.changedFiles', { count: worktreeTotal })}</span>
+                  <small className="muted">{t('github:sync.changedFilesNote')}</small>
                 </summary>
                 <ul>
                   {diff.changedFiles.map((f, i) => (
@@ -491,7 +502,9 @@ function GhSyncCard({
                   ))}
                   {worktreeTotal > diff.changedFiles.length && (
                     <li className="muted">
-                      其余 {worktreeTotal - diff.changedFiles.length} 个文件未列出
+                      {t('github:sync.restFiles', {
+                        count: worktreeTotal - diff.changedFiles.length,
+                      })}
                     </li>
                   )}
                 </ul>
@@ -504,22 +517,22 @@ function GhSyncCard({
           <button
             disabled={loading || fetching || !!busy || !selectedLocalId}
             onClick={() => void loadDiff(true)}
-            title="执行只读 git fetch --prune --no-tags 刷新远端状态（不修改工作区）"
+            title={t('github:sync.fetchTitle')}
           >
             <RefreshCw className={fetching ? 'spin' : ''} />
-            <span>{fetching ? '检查中…' : '检查远端'}</span>
+            <span>{fetching ? t('github:sync.checking') : t('github:sync.checkRemote')}</span>
           </button>
           <button
             className="primary grow"
             disabled={!diff?.canPush || loading || fetching || !!busy}
-            title={diff?.pushBlockedReason || '安全推送已提交 commit 到 GitHub'}
+            title={diff?.canPush ? t('github:sync.pushTitle') : diff ? pushBlockedReason(diff) : t('github:sync.pushTitle')}
             onClick={() => setConfirmOpen(true)}
           >
             {pushing ? <LoaderCircle className="spin" /> : <CloudUpload />}
-            <span>{pushing ? '推送中…' : '推送到云端'}</span>
+            <span>{pushing ? t('github:sync.pushing') : t('github:sync.pushCloud')}</span>
           </button>
         </div>
-        {diff && !diff.canPush && diff.pushBlockedReason && (
+        {diff && !diff.canPush && (
           <small
             className={
               'gh-sync-blocked ' +
@@ -530,7 +543,7 @@ function GhSyncCard({
                   : 'muted')
             }
           >
-            {diff.pushBlockedReason}
+            {pushBlockedReason(diff)}
           </small>
         )}
       </article>
@@ -563,6 +576,7 @@ function GhMetaEditor({
   repo: GithubRepoRecord
   tagCounts: { tag: string; count: number }[]
 }) {
+  const { t } = useTranslation()
   const { updateGithubMeta, notify } = useWorkspace()
   const [tag, setTag] = useState('')
   const [note, setNote] = useState(repo.meta.note)
@@ -575,28 +589,29 @@ function GhMetaEditor({
   }, [repo.meta.note])
   const suggested = tagCounts
     .filter(
-      (t) => !repo.meta.tags.includes(t.tag) && t.tag.toLowerCase().includes(tag.trim().toLowerCase()),
+      (item) =>
+        !repo.meta.tags.includes(item.tag) && item.tag.toLowerCase().includes(tag.trim().toLowerCase()),
     )
     .slice(0, 4)
-  function add(t: string) {
-    const val = t.trim()
+  function add(value: string) {
+    const val = value.trim()
     if (!val) return
     if ([...val].length > 32 || repo.meta.tags.length >= 30) {
-      notify({ text: '每个仓库最多 30 个标签，每个标签最多 32 字', bad: true })
+      notify({ text: t('github:meta.tagsLimit'), bad: true })
       return
     }
-    void updateGithubMeta([repo.id], { addTags: [val] }, '标签已保存')
+    void updateGithubMeta([repo.id], { addTags: [val] }, t('github:meta.tagsSaved'))
     setTag('')
   }
   function commit() {
     if (note === saved.current) return
     if ([...note].length > 4000) {
-      setStatus('备注最多 4000 个字符')
+      setStatus(t('github:meta.noteTooLong'))
       return
     }
-    setStatus('正在保存…')
-    updateGithubMeta([repo.id], { note }, '备注已保存').then(
-      () => setStatus('已保存'),
+    setStatus(t('github:meta.saving'))
+    updateGithubMeta([repo.id], { note }, t('github:meta.noteSaved')).then(
+      () => setStatus(t('github:meta.saved')),
       (e) => setStatus(String(e)),
     )
   }
@@ -609,13 +624,21 @@ function GhMetaEditor({
             return (
               <button
                 key={n}
-                title={n === repo.meta.rating ? '清除评分' : n + ' 星'}
-                aria-label={n + ' 星'}
+                title={
+                  n === repo.meta.rating
+                    ? t('github:meta.ratingCleared')
+                    : t('github:meta.starCount', { count: n })
+                }
+                aria-label={t('github:meta.starCount', { count: n })}
                 aria-pressed={repo.meta.rating >= n}
                 className={lit ? 'lit' : ''}
                 onMouseEnter={() => setHoverStar(n)}
                 onClick={() =>
-                  void updateGithubMeta([repo.id], { rating: n === repo.meta.rating ? 0 : n }, '评分已保存')
+                  void updateGithubMeta(
+                    [repo.id],
+                    { rating: n === repo.meta.rating ? 0 : n },
+                    t('github:meta.ratingSaved'),
+                  )
                 }
               >
                 <Star fill={lit ? 'currentColor' : 'none'} />
@@ -625,11 +648,11 @@ function GhMetaEditor({
         </div>
         <Select
           className="editor-cat"
-          ariaLabel="仓库分类"
+          ariaLabel={t('github:meta.categoryAria')}
           value={repo.ai?.category || ''}
-          placeholder="未分类"
+          placeholder={t('github:meta.unclassified')}
           align="end"
-          options={folders.map(([key, label]) => ({
+          options={folders().map(([key, label]) => ({
             value: key,
             label,
             dotColor: colors[key],
@@ -638,25 +661,27 @@ function GhMetaEditor({
             void updateGithubMeta(
               [repo.id],
               { category: v as Category },
-              '云端分类已保存（独立于本地磁盘）',
+              t('github:meta.categorySaved'),
             )
           }
         />
       </div>
       <div className="tag-editor row wrap">
-        {repo.meta.tags.map((t) => (
+        {repo.meta.tags.map((item) => (
           <button
-            key={t}
-            aria-label={'删除标签 ' + t}
-            onClick={() => void updateGithubMeta([repo.id], { removeTags: [t] }, '已移除标签')}
+            key={item}
+            aria-label={t('github:meta.removeTag', { tag: item })}
+            onClick={() =>
+              void updateGithubMeta([repo.id], { removeTags: [item] }, t('github:meta.tagRemoved'))
+            }
           >
-            #{t}
+            #{item}
             <X />
           </button>
         ))}
         <input
-          placeholder="添加标签，Enter 确认"
-          aria-label="添加仓库标签"
+          placeholder={t('github:meta.addTagPlaceholder')}
+          aria-label={t('github:meta.addTagAria')}
           value={tag}
           onChange={(e) => setTag(e.target.value)}
           onKeyDown={(e) => {
@@ -665,40 +690,46 @@ function GhMetaEditor({
               add(tag)
             } else if (e.key === 'Backspace' && !tag && repo.meta.tags.length) {
               const last = repo.meta.tags[repo.meta.tags.length - 1]
-              void updateGithubMeta([repo.id], { removeTags: [last] }, '已移除标签 #' + last)
+              void updateGithubMeta(
+                [repo.id],
+                { removeTags: [last] },
+                t('github:meta.tagRemovedNamed', { tag: last }),
+              )
             }
           }}
         />
       </div>
       {!!suggested.length && (
         <div className="suggest row wrap">
-          <small>常用</small>
-          {suggested.map((t) => (
-            <button key={t.tag} title={t.tag} onClick={() => add(t.tag)}>
-              + {t.tag}
+          <small>{t('github:meta.common')}</small>
+          {suggested.map((item) => (
+            <button key={item.tag} title={item.tag} onClick={() => add(item.tag)}>
+              + {item.tag}
             </button>
           ))}
         </div>
       )}
       <div className="note-block">
         <div className="row spread note-head">
-          <strong>备注</strong>
-          <small>{status || '⌘ Enter 保存'}</small>
+          <strong>{t('github:meta.note')}</strong>
+          <small>{status || t('github:meta.noteSaveHint')}</small>
         </div>
         <textarea
-          aria-label="仓库备注"
+          aria-label={t('github:meta.noteAria')}
           value={note}
           rows={2}
           onChange={(e) => {
             setNote(Array.from(e.target.value).slice(0, 4000).join(''))
-            setStatus(Array.from(e.target.value).length > 4000 ? '最多 4000 字' : '')
+            setStatus(
+              Array.from(e.target.value).length > 4000 ? t('github:meta.noteMax') : '',
+            )
           }}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing)
               e.currentTarget.blur()
           }}
-          placeholder="记录这个云端仓库的用途、状态或备忘…"
+          placeholder={t('github:meta.notePlaceholder')}
         />
       </div>
     </article>
@@ -706,6 +737,7 @@ function GhMetaEditor({
 }
 
 function GhSummary({ items, login, syncedAt }: { items: GithubRepoRecord[]; login: string; syncedAt: number }) {
+  const { t } = useTranslation()
   const own = items.filter((r) => !r.isFork).length
   const forks = items.filter((r) => r.isFork).length
   const priv = items.filter((r) => r.isPrivate).length
@@ -719,26 +751,31 @@ function GhSummary({ items, login, syncedAt }: { items: GithubRepoRecord[]; logi
     <section className="inspector scroll">
       <article className="folder-summary">
         <Cloud />
-        <h2>云端资产总览</h2>
+        <h2>{t('github:summary.title')}</h2>
         <small>
           {login ? `@${login} · ` : ''}
-          {items.length} 个仓库
+          {t('github:summary.reposCount', { count: items.length })}
         </small>
-        <div className="ratio" title={`已本地 ${localCount} / 仅云端 ${cloudOnly}`}>
+        <div
+          className="ratio"
+          title={t('github:summary.ratioTitle', { local: localCount, cloud: cloudOnly })}
+        >
           <i style={{ width: localPct + '%' }} />
         </div>
         <dl>
           {entries({
-            总仓库数: items.length,
-            自有仓库: own,
-            Fork: forks,
-            私有仓库: priv,
-            公开仓库: pub,
-            已归档: archived,
-            已克隆本地: localCount,
-            仅云端: cloudOnly,
-            总远端体积: bytes(totalBytes),
-            上次同步: syncedAt ? time(syncedAt) : '尚未同步',
+            [t('github:summary.totalRepos')]: items.length,
+            [t('github:summary.own')]: own,
+            [t('github:summary.fork')]: forks,
+            [t('github:summary.private')]: priv,
+            [t('github:summary.public')]: pub,
+            [t('github:summary.archived')]: archived,
+            [t('github:summary.clonedLocal')]: localCount,
+            [t('github:summary.cloudOnly')]: cloudOnly,
+            [t('github:summary.totalRemoteSize')]: bytes(totalBytes),
+            [t('github:summary.lastSync')]: syncedAt
+              ? time(syncedAt)
+              : t('github:summary.notSynced'),
           }).map(([key, v]) => (
             <div key={key}>
               <dt>{key}</dt>
@@ -748,16 +785,16 @@ function GhSummary({ items, login, syncedAt }: { items: GithubRepoRecord[]; logi
         </dl>
       </article>
       <article className="keys">
-        <h3>浏览快捷键</h3>
+        <h3>{t('github:summary.keysTitle')}</h3>
         {entries({
-          '预览 README': 'Space',
-          切换仓库: '← ↑ ↓ →',
-          设置星级: '0 – 5',
-          搜索仓库: '⌘ F',
-          全选当前列表: '⌘ A',
-          切换检查器: '⌘ I',
-          多选: '⌘ 点击',
-          连续选择: '⇧ 点击',
+          [t('github:summary.previewReadme')]: 'Space',
+          [t('github:summary.switchRepo')]: '← ↑ ↓ →',
+          [t('github:summary.setRating')]: '0 – 5',
+          [t('github:summary.searchRepo')]: '⌘ F',
+          [t('github:summary.selectAll')]: '⌘ A',
+          [t('github:summary.toggleInspector')]: '⌘ I',
+          [t('github:summary.multiSelect')]: '⌘ Click',
+          [t('github:summary.rangeSelect')]: '⇧ Click',
         }).map(([label, key]) => (
           <div key={label} className="row spread">
             <span>{label}</span>
@@ -766,7 +803,7 @@ function GhSummary({ items, login, syncedAt }: { items: GithubRepoRecord[]; logi
         ))}
       </article>
       <article>
-        <small>云端元数据独立保存在 github-cache.json，绝不混入本地磁盘统计。</small>
+        <small>{t('github:summary.cacheNote')}</small>
       </article>
     </section>
   )
@@ -783,6 +820,7 @@ function GhDeleteDialog({
   onClose: () => void
   onDeleted: () => void
 }) {
+  const { t } = useTranslation()
   const { deleteGithubRepo, notify, fail } = useWorkspace()
   const [confirmText, setConfirmText] = useState('')
   const [scope, setScope] = useState<boolean | undefined>(undefined)
@@ -798,7 +836,7 @@ function GhDeleteDialog({
       .then((ok) => setScope(ok))
       .catch((e) => {
         setScope(false)
-        setScopeErr(String(e))
+        setScopeErr(decodeIpcError(e))
       })
       .finally(() => setChecking(false))
   }
@@ -812,7 +850,7 @@ function GhDeleteDialog({
 
   return (
     <Dialog
-      title={`永久删除远端仓库 ${repo.nameWithOwner}？`}
+      title={t('github:delete.title', { name: repo.nameWithOwner })}
       close={onClose}
       locked={busy}
     >
@@ -820,10 +858,12 @@ function GhDeleteDialog({
         <div className="push-confirm-warn red gh-delete-danger">
           <AlertTriangle />
           <div>
-            <strong>危险操作：永久删除 GitHub 云端仓库，不进入废纸篓且无法撤销！</strong>
+            <strong>{t('github:delete.warningTitle')}</strong>
             <p>
-              将执行 <code>gh repo delete {repo.nameWithOwner} --yes</code>，远端提交历史、Issue、PR、Release
-              等数据会被立即清空。<strong>本机硬盘上的项目代码文件完全不受影响。</strong>
+              {t('github:delete.warningDesc', {
+                command: `gh repo delete ${repo.nameWithOwner} --yes`,
+                localNote: t('github:delete.localNote'),
+              })}
             </p>
           </div>
         </div>
@@ -831,19 +871,20 @@ function GhDeleteDialog({
         {checking ? (
           <div className="row gh-scope-checking">
             <LoaderCircle className="spin" />
-            <small className="muted">正在检测 gh CLI 的 delete_repo 权限…</small>
+            <small className="muted">{t('github:delete.checking')}</small>
           </div>
         ) : scope === false ? (
           <div className="gh-scope-warn">
             <div className="row spread">
-              <strong className="amber">当前 gh 凭证缺少 delete_repo 权限</strong>
+              <strong className="amber">{t('github:delete.missingScope')}</strong>
               <button type="button" onClick={checkScope} disabled={checking || busy}>
                 <RefreshCw />
-                <span>重新检测权限</span>
+                <span>{t('github:delete.refreshScope')}</span>
               </button>
             </div>
             <p className="muted">
-              {scopeErr ? `${scopeErr}。` : ''}请在终端执行以下命令授权后，再点击「重新检测权限」：
+              {scopeErr ? t('github:delete.scopeError', { error: scopeErr }) : ''}
+              {t('github:delete.authHint')}
             </p>
             <div className="row gh-scope-cmd">
               <code className="grow">{refreshCmd}</code>
@@ -852,25 +893,26 @@ function GhDeleteDialog({
                 onClick={() =>
                   navigator.clipboard
                     .writeText(refreshCmd)
-                    .then(() => notify({ text: '已复制授权命令' }))
+                    .then(() => notify({ text: t('github:delete.copiedAuth') }))
                     .catch(fail)
                 }
               >
                 <Copy />
-                <span>复制</span>
+                <span>{t('github:delete.copy')}</span>
               </button>
             </div>
           </div>
         ) : (
           <div className="gh-scope-ok row">
             <CheckCircle2 />
-            <small>已检测到 delete_repo 删除权限</small>
+            <small>{t('github:delete.scopeOk')}</small>
           </div>
         )}
 
         <label className="gh-delete-input-wrap">
           <span className="gh-delete-label">
-            请输入完整仓库名 <code>{repo.nameWithOwner}</code>（区分大小写）以确认删除：
+            {t('github:delete.confirmLabelPrefix')} <code>{repo.nameWithOwner}</code>{' '}
+            {t('github:delete.confirmLabelSuffix')}
           </span>
           <input
             type="text"
@@ -878,14 +920,14 @@ function GhDeleteDialog({
             value={confirmText}
             onChange={(e) => setConfirmText(e.target.value)}
             placeholder={repo.nameWithOwner}
-            aria-label="输入完整仓库名以确认删除"
+            aria-label={t('github:delete.ariaConfirm')}
             disabled={busy}
           />
         </label>
       </div>
       <footer className="row end">
         <button disabled={busy} onClick={onClose}>
-          取消
+          {t('github:delete.cancel')}
         </button>
         <button
           className="danger-btn"
@@ -897,7 +939,7 @@ function GhDeleteDialog({
           }}
         >
           {busy ? <LoaderCircle className="spin" /> : <Trash2 />}
-          <span>{busy ? '正在删除…' : '永久删除远端仓库'}</span>
+          <span>{busy ? t('github:delete.deleting') : t('github:delete.deleteButton')}</span>
         </button>
       </footer>
     </Dialog>
@@ -915,6 +957,7 @@ function GhSingleInspector({
   tagCounts: { tag: string; count: number }[]
   preview: () => void
 }) {
+  const { t } = useTranslation()
   const {
     config,
     busy,
@@ -956,33 +999,33 @@ function GhSingleInspector({
               <button
                 className="primary gh-local-jump"
                 onClick={() => go('projects', { id: localId })}
-                title="跳转到本地对应项目"
+                title={t('github:single.viewLocalTitle')}
               >
                 <FolderInput />
-                <span>查看本地项目</span>
+                <span>{t('github:single.viewLocal')}</span>
               </button>
             )}
             <div className="hero-open-row">
-              <button onClick={() => api.openUrl(repo.url).catch(fail)} title="在浏览器打开 GitHub">
+              <button onClick={() => api.openUrl(repo.url).catch(fail)} title={t('github:single.browserTitle')}>
                 <ExternalLink />
-                浏览器
+                {t('github:single.browser')}
               </button>
               <button
                 onClick={() =>
                   navigator.clipboard
                     .writeText(repo.url)
-                    .then(() => notify({ text: '已复制仓库链接' }))
+                    .then(() => notify({ text: t('github:single.copiedLink') }))
                     .catch(fail)
                 }
-                title="复制 HTTPS 链接"
+                title={t('github:single.copyLinkTitle')}
               >
                 <Copy />
-                复制链接
+                {t('github:single.copyLink')}
               </button>
             </div>
             <button className="peek" onClick={preview}>
               <Eye />
-              <span>预览 README</span>
+              <span>{t('github:single.previewReadme')}</span>
               <kbd>Space</kbd>
             </button>
           </div>
@@ -1002,55 +1045,57 @@ function GhSingleInspector({
               <span className="drawer-label">
                 <ChevronRight className="drawer-chevron" />
                 <Info />
-                <span>仓库详情</span>
+                <span>{t('github:single.details')}</span>
               </span>
               <span className="drawer-summary">
-                <small className="muted ellipsis">{repo.primaryLanguage || '未识别'}</small>
+                <small className="muted ellipsis">
+                  {repo.primaryLanguage || t('github:single.unrecognized')}
+                </small>
               </span>
             </summary>
             <div className="drawer-body">
               <dl className="origin-meta">
                 <div>
-                  <dt>主要语言</dt>
-                  <dd>{repo.primaryLanguage || '未识别'}</dd>
+                  <dt>{t('github:single.primaryLanguage')}</dt>
+                  <dd>{repo.primaryLanguage || t('github:single.unrecognized')}</dd>
                 </div>
                 {repo.topics.length > 0 && (
                   <div>
-                    <dt>Topics</dt>
+                    <dt>{t('github:single.topics')}</dt>
                     <dd>{repo.topics.join(' · ')}</dd>
                   </div>
                 )}
                 <div>
-                  <dt>默认分支</dt>
+                  <dt>{t('github:single.defaultBranch')}</dt>
                   <dd>
                     <code>{repo.defaultBranch || '—'}</code>
                   </dd>
                 </div>
                 {repo.isFork && repo.parentNwo && (
                   <div>
-                    <dt>Parent</dt>
+                    <dt>{t('github:single.parent')}</dt>
                     <dd>
                       <code>{repo.parentNwo}</code>
                     </dd>
                   </div>
                 )}
                 <div>
-                  <dt>Star / Fork</dt>
+                  <dt>{t('github:single.starsForks')}</dt>
                   <dd>
                     {repo.stargazerCount} / {repo.forkCount}
                   </dd>
                 </div>
                 <div>
-                  <dt>远端体积</dt>
+                  <dt>{t('github:single.remoteSize')}</dt>
                   <dd>{bytes(repo.diskUsageBytes)}</dd>
                 </div>
                 <div>
-                  <dt>创建时间</dt>
-                  <dd>{repo.createdAt ? time(repo.createdAt) : '未知'}</dd>
+                  <dt>{t('github:single.createdAt')}</dt>
+                  <dd>{repo.createdAt ? time(repo.createdAt) : t('github:single.unknown')}</dd>
                 </div>
                 <div>
-                  <dt>最后推送</dt>
-                  <dd>{repo.pushedAt ? time(repo.pushedAt) : '未知'}</dd>
+                  <dt>{t('github:single.lastPush')}</dt>
+                  <dd>{repo.pushedAt ? time(repo.pushedAt) : t('github:single.unknown')}</dd>
                 </div>
                 <div>
                   <dt>HTTPS</dt>
@@ -1060,11 +1105,11 @@ function GhSingleInspector({
                     </code>
                     <button
                       className="icon"
-                      aria-label="复制 HTTPS 地址"
+                      aria-label={t('github:single.copyHttps')}
                       onClick={() =>
                         navigator.clipboard
                           .writeText(repo.url)
-                          .then(() => notify({ text: '已复制 HTTPS 地址' }))
+                          .then(() => notify({ text: t('github:single.copiedHttps') }))
                           .catch(fail)
                       }
                     >
@@ -1081,11 +1126,11 @@ function GhSingleInspector({
                       </code>
                       <button
                         className="icon"
-                        aria-label="复制 SSH 地址"
+                        aria-label={t('github:single.copySsh')}
                         onClick={() =>
                           navigator.clipboard
                             .writeText(repo.sshUrl)
-                            .then(() => notify({ text: '已复制 SSH 地址' }))
+                            .then(() => notify({ text: t('github:single.copiedSsh') }))
                             .catch(fail)
                         }
                       >
@@ -1100,11 +1145,11 @@ function GhSingleInspector({
         </div>
       </section>
 
-      <footer className="inspector-dock" aria-label="云端仓库操作栏">
+      <footer className="inspector-dock" aria-label={t('github:single.dockAria')}>
         <div className="dock-row">
           <Select
             className="dock-select"
-            ariaLabel="Clone 目标分类"
+            ariaLabel={t('github:single.cloneCategoryAria')}
             value={cloneCat}
             options={entries(categories)
               .filter(([k]) => !['none', 'cleanup'].includes(k))
@@ -1116,15 +1161,18 @@ function GhSingleInspector({
             disabled={!!busy}
             onClick={() =>
               ask({
-                title: `Clone ${repo.nameWithOwner} 到本地？`,
-                detail: `将执行 gh repo clone ${repo.nameWithOwner}，目标目录：\n${destPreview}\n\n若目标目录已存在，后端将拒绝覆盖。`,
-                label: '确认 Clone',
+                title: t('github:single.cloneConfirmTitle', { name: repo.nameWithOwner }),
+                detail: t('github:single.cloneConfirmDetail', {
+                  name: repo.nameWithOwner,
+                  destination: destPreview,
+                }),
+                label: t('github:single.cloneConfirmLabel'),
                 accept: () => cloneGithubRepo(repo, cloneCat),
               })
             }
           >
             <FolderInput />
-            <span>Clone 到本地</span>
+            <span>{t('github:single.cloneButton')}</span>
           </button>
         </div>
         <div className="dock-row">
@@ -1133,17 +1181,23 @@ function GhSingleInspector({
             disabled={!!busy}
             onClick={() =>
               ask({
-                title: repo.isArchived ? `取消归档 ${repo.nameWithOwner}？` : `归档 ${repo.nameWithOwner}？`,
+                title: repo.isArchived
+                  ? t('github:single.unarchiveConfirmTitle', { name: repo.nameWithOwner })
+                  : t('github:single.archiveConfirmTitle', { name: repo.nameWithOwner }),
                 detail: repo.isArchived
-                  ? '取消归档后，该仓库在 GitHub 上将恢复为可写状态（此操作可随时再归档）。'
-                  : '归档后，该仓库在 GitHub 上将变为只读状态，不会删除代码或历史（此操作可随时取消归档）。',
-                label: repo.isArchived ? '确认取消归档' : '确认归档',
+                  ? t('github:single.unarchiveConfirmDetail')
+                  : t('github:single.archiveConfirmDetail'),
+                label: repo.isArchived
+                  ? t('github:single.unarchiveConfirmLabel')
+                  : t('github:single.archiveConfirmLabel'),
                 accept: () => setGithubArchived([repo.id], !repo.isArchived),
               })
             }
           >
             {repo.isArchived ? <ArchiveRestore /> : <Archive />}
-            <span>{repo.isArchived ? '取消归档' : '归档'}</span>
+            <span>
+              {repo.isArchived ? t('github:single.unarchiveButton') : t('github:single.archiveButton')}
+            </span>
           </button>
           <button
             className="grow"
@@ -1151,18 +1205,22 @@ function GhSingleInspector({
             onClick={() =>
               ask({
                 title: repo.isPrivate
-                  ? `将 ${repo.nameWithOwner} 转为公开？`
-                  : `将 ${repo.nameWithOwner} 转为私有？`,
+                  ? t('github:single.visibilityPublicTitle', { name: repo.nameWithOwner })
+                  : t('github:single.visibilityPrivateTitle', { name: repo.nameWithOwner }),
                 detail: repo.isPrivate
-                  ? '警告：转为公开（Public）后，互联网上所有人都能看到该仓库的代码与提交历史。请确认不包含密钥、敏感配置或隐私数据！'
-                  : '转为私有（Private）后，只有你和授权协作者可以访问。现有公开 Fork 仍可能保留在他人账号下，Star / Watcher 行为受 GitHub 规则影响。',
-                label: repo.isPrivate ? '确认转为公开' : '确认转为私有',
+                  ? t('github:single.visibilityPublicDetail')
+                  : t('github:single.visibilityPrivateDetail'),
+                label: repo.isPrivate
+                  ? t('github:single.visibilityPublicLabel')
+                  : t('github:single.visibilityPrivateLabel'),
                 accept: () => setGithubVisibility(repo.id, !repo.isPrivate),
               })
             }
           >
             {repo.isPrivate ? <Unlock /> : <Lock />}
-            <span>{repo.isPrivate ? '转为公开' : '转为私有'}</span>
+            <span>
+              {repo.isPrivate ? t('github:single.makePublic') : t('github:single.makePrivate')}
+            </span>
           </button>
         </div>
         <div className="dock-row">
@@ -1170,17 +1228,17 @@ function GhSingleInspector({
             className="grow dock-delete-gh"
             disabled={!!busy}
             onClick={() => setDeleteOpen(true)}
-            title="永久删除 GitHub 云端仓库（需输入完整仓库名强确认，不影响本地代码）"
+            title={t('github:single.deleteRemoteTitle')}
           >
             <Trash2 />
-            <span>删除远端仓库…</span>
+            <span>{t('github:single.deleteRemote')}</span>
           </button>
         </div>
       </footer>
       {deleteOpen && (
         <GhDeleteDialog
           repo={repo}
-          busy={busy === '正在删除云端仓库'}
+          busy={busy === 'deleteGithub'}
           onClose={() => setDeleteOpen(false)}
           onDeleted={() => setDeleteOpen(false)}
         />
@@ -1200,6 +1258,7 @@ function GhMultiInspector({
   onRemove: (id: string) => void
   onClear: () => void
 }) {
+  const { t } = useTranslation()
   const { busy, updateGithubMeta, analyzeGithub, setGithubArchived, ask, notify } = useWorkspace()
   const [expandedList, setExpandedList] = useState(false)
   const [tag, setTag] = useState('')
@@ -1210,17 +1269,22 @@ function GhMultiInspector({
   const localPct = items.length ? ((localCount * 100) / items.length).toFixed(0) + '%' : '0%'
   const visibleItems = expandedList ? items : items.slice(0, 6)
   const suggested = tagCounts
-    .filter((t) => t.tag.toLowerCase().includes(tag.trim().toLowerCase()))
+    .filter((item) => item.tag.toLowerCase().includes(tag.trim().toLowerCase()))
     .slice(0, 4)
 
   function addTag(raw: string) {
     const val = raw.trim()
     if (!val) return
     if ([...val].length > 32) {
-      notify({ text: '每个标签最多 32 字', bad: true })
+      notify({ text: t('github:multi.tagTooLong'), bad: true })
       return
     }
-    void updateGithubMeta(ids, { addTags: [val] }, `已为 ${ids.length} 个仓库添加标签 #${val}`, true)
+    void updateGithubMeta(
+      ids,
+      { addTags: [val] },
+      t('github:multi.tagsAdded', { count: ids.length, tag: val }),
+      true,
+    )
     setTag('')
   }
 
@@ -1234,27 +1298,28 @@ function GhMultiInspector({
             </span>
             <div className="grow hero-title">
               <div className="row spread">
-                <h2>已选 {items.length} 个仓库</h2>
+                <h2>{t('github:multi.selected', { count: items.length })}</h2>
                 <button className="link" onClick={onClear}>
-                  取消全选
+                  {t('github:multi.cancelSelection')}
                 </button>
               </div>
               <small>
-                远端 {bytes(totalBytes)} · 本地占比 {localPct}
+                {t('github:multi.remote', { size: bytes(totalBytes) })} ·{' '}
+                {t('github:multi.localPct', { pct: localPct })}
               </small>
             </div>
           </div>
           <div className="size-strip">
             <div className="size-cell">
-              <small>数量</small>
+              <small>{t('github:multi.count')}</small>
               <strong>{items.length}</strong>
             </div>
             <div className="size-cell">
-              <small>远端体积</small>
+              <small>{t('github:multi.remoteSize')}</small>
               <strong>{bytes(totalBytes)}</strong>
             </div>
             <div className="size-cell">
-              <small>已本地</small>
+              <small>{t('github:multi.localCount')}</small>
               <strong className="green">
                 {localCount} ({localPct})
               </strong>
@@ -1269,8 +1334,8 @@ function GhMultiInspector({
                 <small>{bytes(r.diskUsageBytes)}</small>
                 <button
                   className="icon"
-                  aria-label={'移出已选 ' + r.name}
-                  title="从本次选择中移除"
+                  aria-label={t('github:multi.removeSelected', { name: r.name })}
+                  title={t('github:multi.removeTitle')}
                   onClick={() => onRemove(r.id)}
                 >
                   <X />
@@ -1279,7 +1344,9 @@ function GhMultiInspector({
             ))}
             {items.length > 6 && (
               <button className="link multi-more" onClick={() => setExpandedList((v) => !v)}>
-                {expandedList ? '收起列表' : `展开其余 ${items.length - 6} 个仓库`}
+                {expandedList
+                  ? t('github:multi.collapseList')
+                  : t('github:multi.expandRest', { count: items.length - 6 })}
               </button>
             )}
           </div>
@@ -1291,12 +1358,17 @@ function GhMultiInspector({
               {[1, 2, 3, 4, 5].map((n) => (
                 <button
                   key={n}
-                  title={`全部评为 ${n} 星`}
-                  aria-label={`全部评为 ${n} 星`}
+                  title={t('github:multi.rateAll', { count: n })}
+                  aria-label={t('github:multi.rateAll', { count: n })}
                   className={hoverStar && n <= hoverStar ? 'lit' : ''}
                   onMouseEnter={() => setHoverStar(n)}
                   onClick={() =>
-                    void updateGithubMeta(ids, { rating: n }, `已将 ${ids.length} 个仓库评为 ${n} 星`, true)
+                    void updateGithubMeta(
+                      ids,
+                      { rating: n },
+                      t('github:multi.ratedAll', { count: ids.length, stars: n }),
+                      true,
+                    )
                   }
                 >
                   <Star fill={hoverStar && n <= hoverStar ? 'currentColor' : 'none'} />
@@ -1305,20 +1377,25 @@ function GhMultiInspector({
               <button
                 className="link multi-clear-star"
                 onClick={() =>
-                  void updateGithubMeta(ids, { rating: 0 }, `已清除 ${ids.length} 个仓库的评分`, true)
+                  void updateGithubMeta(
+                    ids,
+                    { rating: 0 },
+                    t('github:multi.clearedRatings', { count: ids.length }),
+                    true,
+                  )
                 }
               >
-                清除
+                {t('github:multi.clear')}
               </button>
             </div>
             <Select
               className="editor-cat"
-              ariaLabel="批量修改分类"
+              ariaLabel={t('github:multi.batchClassify')}
               value=""
-              displayLabel="批量改分类…"
+              displayLabel={t('github:multi.batchClassify')}
               actionMode
               align="end"
-              options={folders.map(([key, label]) => ({
+              options={folders().map(([key, label]) => ({
                 value: key,
                 label,
                 dotColor: colors[key],
@@ -1328,7 +1405,10 @@ function GhMultiInspector({
                 void updateGithubMeta(
                   ids,
                   { category },
-                  `已将 ${ids.length} 个仓库归类为 ${categories[category]}`,
+                  t('github:multi.classified', {
+                    count: ids.length,
+                    label: categories[category],
+                  }),
                   true,
                 )
               }}
@@ -1336,8 +1416,8 @@ function GhMultiInspector({
           </div>
           <div className="tag-editor row wrap">
             <input
-              placeholder="批量追加标签，Enter 确认"
-              aria-label="批量追加标签"
+              placeholder={t('github:multi.addTagPlaceholder')}
+              aria-label={t('github:multi.addTagAria')}
               value={tag}
               onChange={(e) => setTag(e.target.value)}
               onKeyDown={(e) => {
@@ -1350,10 +1430,10 @@ function GhMultiInspector({
           </div>
           {!!suggested.length && (
             <div className="suggest row wrap">
-              <small>常用</small>
-              {suggested.map((t) => (
-                <button key={t.tag} title={t.tag} onClick={() => addTag(t.tag)}>
-                  + {t.tag}
+              <small>{t('github:multi.common')}</small>
+              {suggested.map((item) => (
+                <button key={item.tag} title={item.tag} onClick={() => addTag(item.tag)}>
+                  + {item.tag}
                 </button>
               ))}
             </div>
@@ -1361,43 +1441,43 @@ function GhMultiInspector({
           <div className="multi-quick-row">
             <button disabled={!!busy} onClick={() => analyzeGithub(items)}>
               <Sparkles />
-              <span>AI 分析 ({items.length})</span>
+              <span>{t('github:multi.aiAnalyzeCount', { count: items.length })}</span>
             </button>
           </div>
         </article>
       </section>
 
-      <footer className="inspector-dock" aria-label="批量云端操作栏">
+      <footer className="inspector-dock" aria-label={t('github:multi.dockAria')}>
         <div className="dock-row">
           <button
             className="primary grow"
             disabled={!!busy}
             onClick={() =>
               ask({
-                title: `批量归档 ${items.length} 个 GitHub 仓库？`,
-                detail: '归档后这些仓库在 GitHub 上将变为只读状态，不删除任何代码，随时可取消归档。',
-                label: '确认批量归档',
+                title: t('github:multi.batchArchiveTitle', { count: items.length }),
+                detail: t('github:multi.batchArchiveDetail'),
+                label: t('github:multi.batchArchiveConfirm'),
                 accept: () => setGithubArchived(ids, true),
               })
             }
           >
             <Archive />
-            <span>批量归档 ({items.length})</span>
+            <span>{t('github:multi.batchArchiveButton', { count: items.length })}</span>
           </button>
           <button
             className="grow"
             disabled={!!busy}
             onClick={() =>
               ask({
-                title: `批量取消归档 ${items.length} 个仓库？`,
-                detail: '取消归档后这些仓库将恢复可写状态。',
-                label: '确认取消归档',
+                title: t('github:multi.batchUnarchiveTitle', { count: items.length }),
+                detail: t('github:multi.batchUnarchiveDetail'),
+                label: t('github:multi.batchUnarchiveConfirm'),
                 accept: () => setGithubArchived(ids, false),
               })
             }
           >
             <ArchiveRestore />
-            <span>批量取消归档</span>
+            <span>{t('github:multi.batchUnarchiveButton')}</span>
           </button>
         </div>
       </footer>
@@ -1420,6 +1500,7 @@ function GhReadmeModal({
   step: (delta: -1 | 1) => void
   close: () => void
 }) {
+  const { t } = useTranslation()
   const { fail } = useWorkspace()
   const [readme, setReadme] = useState<string>()
   useEffect(() => {
@@ -1430,7 +1511,7 @@ function GhReadmeModal({
         if (active) setReadme(text || '')
       },
       (err) => {
-        if (active) setReadme('__ERR__' + err)
+        if (active) setReadme('__ERR__' + decodeIpcError(err))
       },
     )
     return () => {
@@ -1454,7 +1535,7 @@ function GhReadmeModal({
     return () => document.removeEventListener('keydown', onKey)
   }, [step])
   return (
-    <Dialog wide title={'README 预览 · ' + repo.nameWithOwner} close={close}>
+    <Dialog wide title={t('github:readme.previewTitle', { name: repo.nameWithOwner })} close={close}>
       <div className="gh-readme-body scroll">
         <div className="row spread readme-head">
           <div className="row wrap">
@@ -1462,12 +1543,12 @@ function GhReadmeModal({
             <GhBadges repo={repo} syncBadge={resolveLocalSyncBadge(repo, localById)} />
           </div>
           <div className="row quick-nav">
-            <button className="icon" aria-label="打开 GitHub" onClick={() => api.openUrl(repo.url).catch(fail)}>
+            <button className="icon" aria-label={t('github:readme.openGithub')} onClick={() => api.openUrl(repo.url).catch(fail)}>
               <ExternalLink />
             </button>
             {total > 1 && (
               <>
-                <button className="icon" title="上一个仓库 (←)" disabled={index <= 0} onClick={() => step(-1)}>
+                <button className="icon" title={t('github:readme.prev')} disabled={index <= 0} onClick={() => step(-1)}>
                   <ChevronLeft />
                 </button>
                 <small>
@@ -1475,7 +1556,7 @@ function GhReadmeModal({
                 </small>
                 <button
                   className="icon"
-                  title="下一个仓库 (→)"
+                  title={t('github:readme.next')}
                   disabled={index >= total - 1}
                   onClick={() => step(1)}
                 >
@@ -1486,24 +1567,25 @@ function GhReadmeModal({
           </div>
         </div>
         {readme === undefined ? (
-          <p className="muted">正在从 GitHub 拉取 README…</p>
+          <p className="muted">{t('github:readme.loading')}</p>
         ) : readme.startsWith('__ERR__') ? (
-          <p className="red">无法读取 README · {readme.slice(7)}</p>
+          <p className="red">{t('github:readme.error', { error: readme.slice(7) })}</p>
         ) : readme ? (
           <MarkdownPreview text={readme} />
         ) : (
-          <p className="muted">该仓库暂无 README 文件。</p>
+          <p className="muted">{t('github:readme.empty')}</p>
         )}
       </div>
       <footer className="row spread">
-        <small>只读预览（前 6,000 字符）· 复用本机 gh CLI</small>
-        <small>← / → 切换仓库 · Space / Esc 关闭</small>
+        <small>{t('github:readme.footerReadOnly')}</small>
+        <small>{t('github:readme.footerNav')}</small>
       </footer>
     </Dialog>
   )
 }
 
 export function GitHubView() {
+  const { t } = useTranslation()
   const {
     projects,
     githubInventory,
@@ -1548,6 +1630,10 @@ export function GitHubView() {
   const searchRef = useRef<HTMLInputElement>(null)
   const canvas = useRef<HTMLDivElement>(null)
 
+  const ghSorting = Object.fromEntries(
+    ghSortKeys.map((key) => [key, t(`github:sort.${key}`)]),
+  ) as Record<GhSortKey, string>
+
   useEffect(() => {
     localStorage.setItem('projtidy-gh-list', String(list))
   }, [list])
@@ -1566,7 +1652,7 @@ export function GitHubView() {
     () =>
       byGroup(
         repos.flatMap((r) => r.meta.tags),
-        (t) => t,
+        (tag) => tag,
       )
         .map(([tag, list]) => ({ tag, count: list.length }))
         .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag)),
@@ -1702,7 +1788,7 @@ export function GitHubView() {
       }
       if (/^[0-5]$/.test(e.key) && active && !e.repeat) {
         e.preventDefault()
-        void updateGithubMeta([active.id], { rating: Number(e.key) }, '评分已保存')
+        void updateGithubMeta([active.id], { rating: Number(e.key) }, t('github:meta.ratingSaved'))
         return
       }
       if (!rows.length || !['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft'].includes(e.key)) return
@@ -1737,7 +1823,7 @@ export function GitHubView() {
   })
 
   const activeFilters = entries(filters).filter(([, v]) => v)
-  const syncing = busy === '同步 GitHub 仓库'
+  const syncing = busy === 'syncGithub'
   const unsynced = !githubInventory.syncedAt && !repos.length
   const allPicked = rows.length > 0 && chosen.length === rows.length
   const somePicked = chosen.length > 0 && !allPicked
@@ -1760,12 +1846,17 @@ export function GitHubView() {
     <div className="library">
       <section className="canvas">
         <header className="library-tools row">
-          <button className="icon" aria-label="切换左栏" title="切换左栏" onClick={() => setLeft(!left)}>
+          <button
+            className="icon"
+            aria-label={t('projects:toolbar.toggleLeft')}
+            title={t('projects:toolbar.toggleLeft')}
+            onClick={() => setLeft(!left)}
+          >
             <PanelLeft />
           </button>
           <div className="tool-title row" data-tauri-drag-region>
             <h2 data-tauri-drag-region className="ellipsis">
-              GitHub 仓库
+              {t('github:view.title')}
             </h2>
             {githubInventory.login && <span className="gh-login-pill">@{githubInventory.login}</span>}
             <small>{rows.length}</small>
@@ -1776,12 +1867,12 @@ export function GitHubView() {
             onClick={syncGithub}
             title={
               githubInventory.syncedAt
-                ? '上次同步 · ' + time(githubInventory.syncedAt)
-                : '复用本机 gh CLI 同步 GitHub 仓库'
+                ? t('github:view.syncTitleSynced', { time: time(githubInventory.syncedAt) })
+                : t('github:view.syncTitleDefault')
             }
           >
             <RefreshCw className={syncing ? 'spin' : ''} />
-            <span>同步</span>
+            <span>{t('github:view.sync')}</span>
           </button>
           <div className="search">
             <Search />
@@ -1790,12 +1881,12 @@ export function GitHubView() {
               ref={searchRef}
               value={query}
               onChange={(e) => search(e.target.value)}
-              placeholder="搜索仓库、描述、语言、Topics"
-              aria-label="搜索 GitHub 仓库"
+              placeholder={t('github:view.searchPlaceholder')}
+              aria-label={t('github:view.searchAria')}
             />
             {query ? (
               <button
-                aria-label="清空搜索"
+                aria-label={t('github:view.clearSearch')}
                 onClick={() => {
                   search('')
                   searchRef.current?.focus()
@@ -1808,18 +1899,28 @@ export function GitHubView() {
             )}
           </div>
           <span className="tool-divider" aria-hidden="true" />
-          <div className="segments view-switch" role="group" aria-label="切换视图">
-            <button title="卡片网格" aria-label="卡片网格" aria-pressed={!list} onClick={() => setList(false)}>
+          <div className="segments view-switch" role="group" aria-label={t('github:view.viewSwitch')}>
+            <button
+              title={t('github:view.grid')}
+              aria-label={t('github:view.grid')}
+              aria-pressed={!list}
+              onClick={() => setList(false)}
+            >
               <LayoutGrid />
             </button>
-            <button title="紧凑列表" aria-label="紧凑列表" aria-pressed={list} onClick={() => setList(true)}>
+            <button
+              title={t('github:view.list')}
+              aria-label={t('github:view.list')}
+              aria-pressed={list}
+              onClick={() => setList(true)}
+            >
               <List />
             </button>
           </div>
           <button
             className="icon"
-            title="筛选"
-            aria-label="筛选"
+            title={t('github:view.filter')}
+            aria-label={t('github:view.filter')}
             aria-expanded={expanded}
             onClick={() => expand(!expanded)}
           >
@@ -1832,15 +1933,17 @@ export function GitHubView() {
               className="sort-action"
               value={sort}
               displayLabel={ghSorting[sort]}
-              ariaLabel="排序字段"
-              title={'排序 · ' + ghSorting[sort]}
+              ariaLabel={t('github:view.sortField')}
+              title={t('github:view.sortTitle', { field: ghSorting[sort] })}
               align="end"
               options={entries(ghSorting).map(([k, v]) => ({ value: k, label: v }))}
               onChange={(v) => sortBy(v as GhSortKey)}
             />
             <button
               className="icon sort-dir"
-              aria-label={sortDir === 'asc' ? '当前升序，点击切换降序' : '当前降序，点击切换升序'}
+              aria-label={t(
+                sortDir === 'asc' ? 'github:view.ascending' : 'github:view.descending',
+              )}
               onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
             >
               {sortDir === 'asc' ? <ArrowUpNarrowWide /> : <ArrowDownWideNarrow />}
@@ -1850,15 +1953,15 @@ export function GitHubView() {
           <button
             className="icon"
             disabled={!rows.length || !!busy}
-            title={busy || 'AI 分析选中仓库或全部筛选结果'}
+            title={busy ? translate(`common:busy.${busy}`) : t('github:view.aiAnalyze')}
             onClick={() => analyzeGithub(chosen.length ? chosen : rows)}
           >
-            {busy && busy.includes('AI') ? <LoaderCircle className="spin" /> : <Sparkles />}
+            {busy === 'aiAnalyzeGithub' ? <LoaderCircle className="spin" /> : <Sparkles />}
           </button>
           <button
             className="icon"
-            title="切换检查器 ⌘I"
-            aria-label="切换右栏"
+            title={t('github:view.toggleInspector')}
+            aria-label={t('github:view.toggleRight')}
             aria-pressed={right}
             onClick={() => setRight(!right)}
           >
@@ -1871,42 +1974,42 @@ export function GitHubView() {
             <div className="filter-options row wrap">
               {(() => {
                 const ownershipOpts = [
-                  { value: '', label: '全部归属' },
-                  { value: 'own', label: '自有' },
-                  { value: 'fork', label: 'Fork' },
+                  { value: '', label: t('github:view.allOwnership') },
+                  { value: 'own', label: t('github:view.own') },
+                  { value: 'fork', label: t('github:view.fork') },
                 ]
                 const visibilityOpts = [
-                  { value: '', label: '全部可见性' },
-                  { value: 'private', label: '私有' },
-                  { value: 'public', label: '公开' },
+                  { value: '', label: t('github:view.allVisibility') },
+                  { value: 'private', label: t('github:view.private') },
+                  { value: 'public', label: t('github:view.public') },
                 ]
                 const localOpts = [
-                  { value: '', label: '全部状态' },
-                  { value: 'cloned', label: '已克隆本地' },
-                  { value: 'diff', label: '待推送 / 有差异' },
-                  { value: 'cloud', label: '仅云端' },
+                  { value: '', label: t('github:view.allLocalStatus') },
+                  { value: 'cloned', label: t('github:view.clonedLocal') },
+                  { value: 'diff', label: t('github:view.diffLocal') },
+                  { value: 'cloud', label: t('github:view.cloudOnly') },
                 ]
                 const archivedOpts = [
-                  { value: '', label: '全部' },
-                  { value: 'active', label: '未归档' },
-                  { value: 'archived', label: '已归档' },
+                  { value: '', label: t('github:view.allArchived') },
+                  { value: 'active', label: t('github:view.active') },
+                  { value: 'archived', label: t('github:view.archived') },
                 ]
                 const ageOpts = [
-                  { value: '', label: '全部时间' },
-                  { value: 'within_1m', label: '近 1 个月内' },
-                  { value: 'gt_1m', label: '超过 1 个月' },
-                  { value: 'gt_6m', label: '超过半年' },
-                  { value: 'gt_1y', label: '超过 1 年' },
-                  { value: 'gt_2y', label: '超过 2 年' },
-                  { value: 'gt_3y', label: '3 年及以上' },
+                  { value: '', label: t('github:view.allTime') },
+                  { value: 'within_1m', label: t('github:view.within1m') },
+                  { value: 'gt_1m', label: t('github:view.gt1m') },
+                  { value: 'gt_6m', label: t('github:view.gt6m') },
+                  { value: 'gt_1y', label: t('github:view.gt1y') },
+                  { value: 'gt_2y', label: t('github:view.gt2y') },
+                  { value: 'gt_3y', label: t('github:view.gt3y') },
                 ]
                 const langOpts = [
-                  { value: '', label: '全部语言' },
+                  { value: '', label: t('github:view.allLanguages') },
                   ...languages.map((l) => ({ value: l, label: l })),
                 ]
                 const tagOpts = [
-                  { value: '', label: '全部标签' },
-                  ...tagCounts.map((t) => ({ value: t.tag, label: '#' + t.tag })),
+                  { value: '', label: t('github:view.allTags') },
+                  ...tagCounts.map((item) => ({ value: item.tag, label: '#' + item.tag })),
                 ]
                 const labelOf = (
                   opts: { value: string; label: string }[],
@@ -1919,9 +2022,9 @@ export function GitHubView() {
                       variant="pill"
                       prefix={<GitFork />}
                       active={!!filters.ownership}
-                      ariaLabel="归属"
+                      ariaLabel={t('github:view.ownership')}
                       value={filters.ownership}
-                      displayLabel={labelOf(ownershipOpts, filters.ownership, '归属')}
+                      displayLabel={labelOf(ownershipOpts, filters.ownership, t('github:view.ownership'))}
                       options={ownershipOpts}
                       onChange={(v) => setFilters({ ...filters, ownership: v })}
                     />
@@ -1929,9 +2032,9 @@ export function GitHubView() {
                       variant="pill"
                       prefix={<Lock />}
                       active={!!filters.visibility}
-                      ariaLabel="可见性"
+                      ariaLabel={t('github:view.visibility')}
                       value={filters.visibility}
-                      displayLabel={labelOf(visibilityOpts, filters.visibility, '可见性')}
+                      displayLabel={labelOf(visibilityOpts, filters.visibility, t('github:view.visibility'))}
                       options={visibilityOpts}
                       onChange={(v) => setFilters({ ...filters, visibility: v })}
                     />
@@ -1939,9 +2042,9 @@ export function GitHubView() {
                       variant="pill"
                       prefix={<HardDrive />}
                       active={!!filters.local}
-                      ariaLabel="本地状态"
+                      ariaLabel={t('github:view.localStatus')}
                       value={filters.local}
-                      displayLabel={labelOf(localOpts, filters.local, '本地状态')}
+                      displayLabel={labelOf(localOpts, filters.local, t('github:view.localStatus'))}
                       options={localOpts}
                       onChange={(v) => setFilters({ ...filters, local: v })}
                     />
@@ -1949,9 +2052,9 @@ export function GitHubView() {
                       variant="pill"
                       prefix={<Archive />}
                       active={!!filters.archived}
-                      ariaLabel="归档状态"
+                      ariaLabel={t('github:view.archivedStatus')}
                       value={filters.archived}
-                      displayLabel={labelOf(archivedOpts, filters.archived, '归档状态')}
+                      displayLabel={labelOf(archivedOpts, filters.archived, t('github:view.archivedStatus'))}
                       options={archivedOpts}
                       onChange={(v) => setFilters({ ...filters, archived: v })}
                     />
@@ -1959,9 +2062,9 @@ export function GitHubView() {
                       variant="pill"
                       prefix={<Clock3 />}
                       active={!!filters.age}
-                      ariaLabel="最后推送"
+                      ariaLabel={t('github:view.age')}
                       value={filters.age}
-                      displayLabel={labelOf(ageOpts, filters.age, '最后推送')}
+                      displayLabel={labelOf(ageOpts, filters.age, t('github:view.age'))}
                       options={ageOpts}
                       onChange={(v) => setFilters({ ...filters, age: v })}
                     />
@@ -1969,9 +2072,9 @@ export function GitHubView() {
                       variant="pill"
                       prefix={<Code2 />}
                       active={!!filters.language}
-                      ariaLabel="主要语言"
+                      ariaLabel={t('github:view.language')}
                       value={filters.language}
-                      displayLabel={labelOf(langOpts, filters.language, '语言')}
+                      displayLabel={labelOf(langOpts, filters.language, t('github:view.language'))}
                       options={langOpts}
                       onChange={(v) => setFilters({ ...filters, language: v })}
                     />
@@ -1979,22 +2082,22 @@ export function GitHubView() {
                       variant="pill"
                       prefix={<Tag />}
                       active={!!filters.tag}
-                      ariaLabel="标签"
+                      ariaLabel={t('github:view.tag')}
                       value={filters.tag}
-                      displayLabel={labelOf(tagOpts, filters.tag, '标签')}
+                      displayLabel={labelOf(tagOpts, filters.tag, t('github:view.tag'))}
                       options={tagOpts}
                       onChange={(v) => setFilters({ ...filters, tag: v })}
                     />
                   </>
                 )
               })()}
-              <div role="group" aria-label="星级评分" className="filter-pill rating-filter" data-active={!!filters.rating}>
+              <div role="group" aria-label={t('github:view.ratingGroup')} className="filter-pill rating-filter" data-active={!!filters.rating}>
                 {[1, 2, 3, 4, 5].map((n) => {
                   const isSel = filters.rating === String(n)
                   return (
                     <button
                       key={n}
-                      aria-label={'至少 ' + n + ' 星'}
+                      aria-label={t('github:view.ratingAria', { n })}
                       aria-pressed={isSel}
                       onClick={() => setFilters({ ...filters, rating: isSel ? '' : String(n) })}
                     >
@@ -2006,7 +2109,7 @@ export function GitHubView() {
               {!!activeFilters.length && (
                 <button className="link" onClick={() => setFilters(emptyGhFilters)}>
                   <RotateCcw />
-                  重置筛选
+                  {t('github:view.resetFilters')}
                 </button>
               )}
             </div>
@@ -2017,19 +2120,13 @@ export function GitHubView() {
           <div className="empty gh-empty">
             <div className="gh-empty-card">
               <Cloud size={36} />
-              <h3>同步你的 GitHub 云端仓库</h3>
-              <p>
-                直接复用本机已登录的 <code>gh</code> CLI（无需配置 Token），统一盘点云端仓库并与本地项目建立双向联动。
-              </p>
+              <h3>{t('github:view.emptyTitle')}</h3>
+              <p>{t('github:view.emptyDesc')}</p>
               <button className="primary" disabled={!!busy} onClick={syncGithub}>
                 <RefreshCw className={syncing ? 'spin' : ''} />
-                <span>{syncing ? '正在同步…' : '立即同步 GitHub'}</span>
+                <span>{syncing ? t('github:view.syncing') : t('github:view.syncNow')}</span>
               </button>
-              {notice?.bad && /gh auth login|未登录|未检测到 gh/i.test(notice.text) && (
-                <p className="gh-auth-hint">
-                  请先在终端运行 <code>gh auth login</code> 完成登录，再点击上方同步按钮。
-                </p>
-              )}
+              {notice?.bad && <p className="gh-auth-hint">{t('github:view.authHint')}</p>}
             </div>
           </div>
         ) : (
@@ -2051,7 +2148,7 @@ export function GitHubView() {
               {!rows.length ? (
                 <div className="empty">
                   <Cloud size={32} />
-                  <h3>没有匹配的 GitHub 仓库</h3>
+                  <h3>{t('github:view.noMatch')}</h3>
                 </div>
               ) : (
                 <div
@@ -2064,7 +2161,7 @@ export function GitHubView() {
                     <div className="asset-line gh-line column-head">
                       <input
                         type="checkbox"
-                        aria-label={allPicked ? '取消全选' : '全选当前列表'}
+                        aria-label={allPicked ? t('github:view.deselectAll') : t('github:view.selectAll')}
                         checked={allPicked}
                         ref={(el) => {
                           if (el) el.indeterminate = somePicked
@@ -2078,12 +2175,12 @@ export function GitHubView() {
                         }}
                         onClick={(e) => e.stopPropagation()}
                       />
-                      {colSort('仓库名 / 用途', 'name')}
-                      <span>状态与标签</span>
-                      <span>语言</span>
-                      {colSort('远端体积', 'size', true)}
-                      {colSort('最后推送', 'pushed', true)}
-                      {colSort('Star / 评分', 'stars', true)}
+                      {colSort(t('github:view.columns.namePurpose'), 'name')}
+                      <span>{t('github:view.columns.statusTags')}</span>
+                      <span>{t('github:view.columns.language')}</span>
+                      {colSort(t('github:view.columns.remoteSize'), 'size', true)}
+                      {colSort(t('github:view.columns.lastPush'), 'pushed', true)}
+                      {colSort(t('github:view.columns.starsRating'), 'stars', true)}
                     </div>
                   )}
                   {rows.map((r) => {
@@ -2099,7 +2196,7 @@ export function GitHubView() {
                           ? Sparkles
                           : null
                     const cardTags = r.meta.tags.length
-                      ? r.meta.tags.map((t) => '#' + t)
+                      ? r.meta.tags.map((tag) => '#' + tag)
                       : r.topics.slice(0, 3)
                     const hasSignals =
                       r.meta.rating > 0 || r.stargazerCount > 0 || r.isArchived
@@ -2124,7 +2221,7 @@ export function GitHubView() {
                           <>
                             <input
                               type="checkbox"
-                              aria-label={'选择 ' + r.name}
+                              aria-label={t('projects:tile.select', { name: r.name })}
                               checked={isSel}
                               readOnly
                               onClick={(e) => {
@@ -2147,7 +2244,7 @@ export function GitHubView() {
                               <GhBadges repo={r} compact syncBadge={syncBadge} />
                               {r.meta.tags.length > 0 && (
                                 <small className="ellipsis" title={r.meta.tags.join(' · ')}>
-                                  {r.meta.tags.map((t) => '#' + t).join(' ')}
+                                  {r.meta.tags.map((tag) => '#' + tag).join(' ')}
                                 </small>
                               )}
                             </div>
@@ -2172,7 +2269,7 @@ export function GitHubView() {
                             <div className="preview-art gh-preview-art">
                               <input
                                 type="checkbox"
-                                aria-label={'选择 ' + r.name}
+                                aria-label={t('projects:tile.select', { name: r.name })}
                                 checked={isSel}
                                 readOnly
                                 onClick={(e) => {
@@ -2190,7 +2287,11 @@ export function GitHubView() {
                                 {r.isFork && (
                                   <span
                                     className="origin-badge fork"
-                                    title={r.parentNwo ? `源自 ${r.parentNwo}` : 'Fork'}
+                                    title={
+                                      r.parentNwo
+                                        ? t('github:badges.forkedFrom', { parent: r.parentNwo })
+                                        : t('github:badges.fork')
+                                    }
                                   >
                                     <GitFork />
                                     Fork
@@ -2212,7 +2313,7 @@ export function GitHubView() {
                                     </span>
                                   )}
                                   {r.isArchived && (
-                                    <span className="muted" title="已归档">
+                                    <span className="muted" title={t('github:badges.archived')}>
                                       <Archive />
                                     </span>
                                   )}
@@ -2224,8 +2325,8 @@ export function GitHubView() {
                                 onDoubleClick={(e) => e.stopPropagation()}
                               >
                                 <button
-                                  title="预览 README (Space)"
-                                  aria-label="预览 README"
+                                  title={t('github:view.previewReadmeTitle')}
+                                  aria-label={t('github:single.previewReadme')}
                                   onClick={() => {
                                     single(r)
                                     setPeek(r.id)
@@ -2234,16 +2335,16 @@ export function GitHubView() {
                                   <Eye />
                                 </button>
                                 <button
-                                  title="AI 分析"
-                                  aria-label="AI 分析"
+                                  title={t('projects:tile.aiAnalyze')}
+                                  aria-label={t('projects:tile.aiAnalyze')}
                                   disabled={!!busy}
                                   onClick={() => analyzeGithub([r])}
                                 >
                                   <Sparkles />
                                 </button>
                                 <button
-                                  title="浏览器打开"
-                                  aria-label="浏览器打开"
+                                  title={t('github:single.browserTitle')}
+                                  aria-label={t('github:single.browserTitle')}
                                   onClick={() => api.openUrl(r.url).catch(() => {})}
                                 >
                                   <ExternalLink />
@@ -2257,7 +2358,7 @@ export function GitHubView() {
                                 </strong>
                                 <span className={'gh-pill ' + (r.isPrivate ? 'private' : 'public')}>
                                   {r.isPrivate ? <Lock /> : <Globe />}
-                                  {r.isPrivate ? '私有' : '公开'}
+                                  {r.isPrivate ? t('github:badges.private') : t('github:badges.public')}
                                 </span>
                               </div>
                               <p className={'desc ' + info.source} title={desc}>
@@ -2278,18 +2379,18 @@ export function GitHubView() {
                                         {syncBadge.label}
                                       </span>
                                     ) : (
-                                      <span className="gh-tag-local">已本地</span>
+                                      <span className="gh-tag-local">{t('github:badges.local')}</span>
                                     ))}
-                                  {r.isArchived && <span className="gh-tag-archived">已归档</span>}
+                                  {r.isArchived && <span className="gh-tag-archived">{t('github:badges.archived')}</span>}
                                   {r.ai?.category && (
                                     <span className="gh-tag-cat">{categories[r.ai.category]}</span>
                                   )}
-                                  {cardTags.slice(0, 2).map((t, i) => (
+                                  {cardTags.slice(0, 2).map((tag, i) => (
                                     <span
-                                      className={'ellipsis ' + (t.startsWith('#') ? 'user-tag' : '')}
+                                      className={'ellipsis ' + (tag.startsWith('#') ? 'user-tag' : '')}
                                       key={i}
                                     >
-                                      {t}
+                                      {tag}
                                     </span>
                                   ))}
                                   {cardTags.length > 2 && <small>+{cardTags.length - 2}</small>}
@@ -2311,13 +2412,22 @@ export function GitHubView() {
             <div className="canvas-foot row spread">
               <span className="row foot-stats">
                 <span>
-                  {chosen.length ? `已选 ${chosen.length} 项` : `共 ${rows.length} 个云端仓库`}
+                  {chosen.length
+                    ? t('github:view.footer.selected', { count: chosen.length })
+                    : t('github:view.footer.total', { count: rows.length })}
                 </span>
                 <span>·</span>
-                <span>远端 {bytes(sum(chosen.length ? chosen : rows, (r) => r.diskUsageBytes))}</span>
+                <span>
+                  {t('github:view.footer.remote', {
+                    size: bytes(sum(chosen.length ? chosen : rows, (r) => r.diskUsageBytes)),
+                  })}
+                </span>
                 <span>·</span>
                 <span className="green">
-                  已本地 {(chosen.length ? chosen : rows).filter((r) => r.localProjectIds.length > 0).length}
+                  {t('github:view.footer.localCount', {
+                    count: (chosen.length ? chosen : rows).filter((r) => r.localProjectIds.length > 0)
+                      .length,
+                  })}
                 </span>
                 {(() => {
                   const diffCount = (chosen.length ? chosen : rows).filter(
@@ -2326,7 +2436,9 @@ export function GitHubView() {
                   return diffCount > 0 ? (
                     <>
                       <span>·</span>
-                      <span className="amber">有差异 {diffCount}</span>
+                      <span className="amber">
+                        {t('github:view.footer.diffCount', { count: diffCount })}
+                      </span>
                     </>
                   ) : null
                 })()}
@@ -2334,7 +2446,7 @@ export function GitHubView() {
               <div className="row foot-right">
                 <AiFootStatus scope="github" />
                 {!list && <ZoomControl zoom={zoom} setZoom={setZoom} />}
-                {list && <span className="foot-hint">Space 预览 README · 0–5 评分 · ⌘A 全选</span>}
+                {list && <span className="foot-hint">{t('github:view.footer.hint')}</span>}
               </div>
             </div>
           </>
@@ -2342,20 +2454,20 @@ export function GitHubView() {
 
         {chosen.length >= 2 && (
           <div className="batch-bar row small">
-            <strong>{chosen.length} 项</strong>
+            <strong>{t('github:view.batch.selected', { count: chosen.length })}</strong>
             <button disabled={!!busy} onClick={() => analyzeGithub(chosen)}>
               <Sparkles />
-              <span>分析</span>
+              <span>{t('github:view.batch.analyze')}</span>
             </button>
             <Select
               variant="ghost"
               prefix={<FolderInput />}
-              displayLabel="分类"
-              ariaLabel="批量改分类"
-              title="批量改分类"
+              displayLabel={t('github:view.batch.classify')}
+              ariaLabel={t('github:view.batch.batchClassify')}
+              title={t('github:view.batch.batchClassify')}
               value=""
               actionMode
-              options={folders.map(([key, label]) => ({
+              options={folders().map(([key, label]) => ({
                 value: key,
                 label,
                 dotColor: colors[key],
@@ -2365,22 +2477,22 @@ export function GitHubView() {
                 void updateGithubMeta(
                   chosen.map((r) => r.id),
                   { category },
-                  `已更新 ${chosen.length} 个仓库的分类`,
+                  t('github:view.batch.categoryUpdated', { count: chosen.length }),
                   true,
                 )
               }}
             />
             <button onClick={() => setAddingTag(true)}>
               <Tag />
-              <span>标签</span>
+              <span>{t('github:view.batch.tags')}</span>
             </button>
             <button
               disabled={!!busy}
               onClick={() =>
                 ask({
-                  title: `批量归档 ${chosen.length} 个 GitHub 仓库？`,
-                  detail: '归档后这些仓库在 GitHub 上将变为只读状态，随时可取消归档。',
-                  label: '确认批量归档',
+                  title: t('github:view.batch.archiveTitle', { count: chosen.length }),
+                  detail: t('github:view.batch.archiveDetail'),
+                  label: t('github:view.batch.archiveConfirm'),
                   accept: () =>
                     setGithubArchived(
                       chosen.map((r) => r.id),
@@ -2390,9 +2502,9 @@ export function GitHubView() {
               }
             >
               <Archive />
-              <span>批量归档</span>
+              <span>{t('github:view.batch.archive')}</span>
             </button>
-            <button title="取消选择" onClick={clear}>
+            <button title={t('github:view.batch.clearSelection')} onClick={clear}>
               <X />
             </button>
           </div>
@@ -2414,14 +2526,22 @@ export function GitHubView() {
             )}
             def={PANEL_LIMITS.right.def}
             onChange={setRightWidth}
-            label="调整右侧检查器宽度"
+            label={t('github:view.resizeRight')}
           />
           <aside className="attributes">
             <div className="row spread" data-tauri-drag-region>
               <h3 data-tauri-drag-region>
-                {chosen.length >= 2 ? `已选 ${chosen.length} 项` : active ? '仓库属性' : '云端资产总览'}
+                {chosen.length >= 2
+                  ? t('github:view.inspectorTitle.selected', { count: chosen.length })
+                  : active
+                    ? t('github:view.inspectorTitle.repo')
+                    : t('github:view.inspectorTitle.overview')}
               </h3>
-              <button className="icon" title="收起检查器" onClick={() => setRight(false)}>
+              <button
+                className="icon"
+                title={t('github:view.collapseInspector')}
+                onClick={() => setRight(false)}
+              >
                 <X />
               </button>
             </div>
@@ -2448,19 +2568,19 @@ export function GitHubView() {
       )}
 
       {addingTag && (
-        <Dialog title={`为 ${chosen.length} 个仓库追加标签`} close={() => setAddingTag(false)}>
+        <Dialog title={t('github:view.batch.addTagsTitle', { count: chosen.length })} close={() => setAddingTag(false)}>
           <form
             onSubmit={(e) => {
               e.preventDefault()
               const addTags = batchTag
-                .split(/[,，]/)
-                .map((t) => t.trim())
+                .split(/[,\uFF0C]/)
+                .map((item) => item.trim())
                 .filter(Boolean)
               if (addTags.length) {
                 void updateGithubMeta(
                   chosen.map((r) => r.id),
                   { addTags },
-                  '标签已保存',
+                  t('github:view.batch.tagsSaved'),
                   true,
                 ).then(() => {
                   setBatchTag('')
@@ -2472,14 +2592,14 @@ export function GitHubView() {
             <div className="prompt">
               <input
                 autoFocus
-                placeholder="多个标签用逗号分隔"
+                placeholder={t('github:view.batch.tagsPlaceholder')}
                 value={batchTag}
                 onChange={(e) => setBatchTag(e.target.value)}
               />
             </div>
             <footer className="row end">
               <button className="primary" disabled={!batchTag.trim()}>
-                添加标签
+                {t('github:view.batch.addTags')}
               </button>
             </footer>
           </form>

@@ -1,10 +1,10 @@
 use crate::{
-    ide_links,
+    i18n_err, ide_links,
     models::*,
     scanner,
     store::{atomic, Store},
 };
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{bail, ensure, Result};
 use rayon::prelude::*;
 use std::{
     collections::{BTreeMap, HashSet},
@@ -19,11 +19,19 @@ use walkdir::WalkDir;
 fn clean_path(path: &Path) -> Result<()> {
     ensure!(
         path.is_absolute() && !path.components().any(|c| matches!(c, Component::ParentDir)),
-        "拒绝相对路径或路径穿越"
+        "{}",
+        i18n_err::msg(
+            "exec.relativeOrTraversal",
+            "Relative paths or path traversal are not allowed"
+        )
     );
     for p in path.ancestors() {
         match p.symlink_metadata() {
-            Ok(m) => ensure!(!m.is_symlink(), "禁止使用符号链接路径"),
+            Ok(m) => ensure!(
+                !m.is_symlink(),
+                "{}",
+                i18n_err::msg("exec.symlinkNotAllowed", "Symlink paths are not allowed")
+            ),
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             Err(e) => return Err(e.into()),
         }
@@ -65,7 +73,11 @@ pub(crate) fn guard_with_resolver(
     clean_path(path)?;
     ensure!(
         path.is_dir() && resolve(path)? == path,
-        "项目目录不存在或路径已变化"
+        "{}",
+        i18n_err::msg(
+            "exec.projectMissingOrChanged",
+            "Project folder is missing or its path changed"
+        )
     );
     let home_canon = resolve(&store.home).unwrap_or_else(|_| store.home.clone());
     let target_tcc = tcc_root(path, &store.home, &home_canon);
@@ -93,11 +105,19 @@ pub(crate) fn guard_with_resolver(
     }
     protected.extend(c.scan_roots.iter().map(|r| r.path.clone()));
     for p in protected {
-        ensure!(!p.starts_with(path), "受保护目录或其上级目录");
+        ensure!(
+            !p.starts_with(path),
+            "{}",
+            i18n_err::msg("exec.protectedDir", "Protected folder or its parent")
+        );
         if let Ok(rel) = p.strip_prefix(&store.home) {
             // Map home aliases (e.g. /var -> /private/var) without probing children.
             let mapped = home_canon.join(rel);
-            ensure!(!mapped.starts_with(path), "受保护目录或其上级目录");
+            ensure!(
+                !mapped.starts_with(path),
+                "{}",
+                i18n_err::msg("exec.protectedDir", "Protected folder or its parent")
+            );
             if rel.as_os_str().is_empty() {
                 continue;
             }
@@ -108,7 +128,8 @@ pub(crate) fn guard_with_resolver(
         }
         ensure!(
             !resolve(&p).is_ok_and(|x| x.starts_with(path)),
-            "受保护目录或其上级目录"
+            "{}",
+            i18n_err::msg("exec.protectedDir", "Protected folder or its parent")
         );
     }
     Ok(())
@@ -116,7 +137,9 @@ pub(crate) fn guard_with_resolver(
 fn destination(c: &AppConfig, path: &Path, cat: Category) -> Result<PathBuf> {
     let base = match c.mode {
         Mode::Unified => c.target_dir.as_path(),
-        Mode::InPlace => path.parent().context("项目缺少父目录")?,
+        Mode::InPlace => path.parent().ok_or_else(|| {
+            anyhow::anyhow!(i18n_err::msg("exec.missingParent", "Project has no parent folder"))
+        })?,
     };
     let dir = match cat {
         Category::Active => base.join("active"),
@@ -125,16 +148,32 @@ fn destination(c: &AppConfig, path: &Path, cat: Category) -> Result<PathBuf> {
         Category::Archive => base
             .join("archive")
             .join(chrono::Local::now().format("%Y").to_string()),
-        Category::Cleanup => bail!("cleanup 不是归档目录"),
+        Category::Cleanup => bail!(
+            "{}",
+            i18n_err::msg("exec.cleanupNotArchive", "cleanup is not an archive category")
+        ),
     };
-    Ok(dir.join(path.file_name().context("项目名缺失")?))
+    let name = path.file_name().ok_or_else(|| {
+        anyhow::anyhow!(i18n_err::msg("exec.missingProjectName", "Project name is missing"))
+    })?;
+    Ok(dir.join(name))
 }
 fn vacant(from: &Path, to: &Path) -> Result<()> {
     clean_path(to)?;
-    ensure!(!to.starts_with(from), "禁止移入项目自身");
+    ensure!(
+        !to.starts_with(from),
+        "{}",
+        i18n_err::msg("exec.moveIntoSelf", "Cannot move a project into itself")
+    );
     match to.symlink_metadata() {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Ok(_) => bail!("目标重名冲突，请更改目标或项目名"),
+        Ok(_) => bail!(
+            "{}",
+            i18n_err::msg(
+                "exec.nameConflict",
+                "Target name conflict; choose another destination or project name"
+            )
+        ),
         Err(e) => Err(e.into()),
     }
 }
@@ -150,7 +189,8 @@ fn preflight(
     guard(store, c, &p.path)?;
     ensure!(
         identity(&p.path)? == p.identity,
-        "项目目录已替换，请重新扫描"
+        "{}",
+        i18n_err::msg("exec.projectReplaced", "Project folder was replaced; scan again")
     );
     let root = c
         .scan_roots
@@ -163,7 +203,12 @@ fn preflight(
                 && p.source_group == r.group
                 && p.root_label == r.label
         })
-        .context("项目已不在启用的扫描范围")?;
+        .ok_or_else(|| {
+            anyhow::anyhow!(i18n_err::msg(
+                "exec.notInScanScope",
+                "Project is no longer in an enabled scan scope"
+            ))
+        })?;
     let (fresh, warnings) = scanner::measure(
         &p.path,
         root,
@@ -180,34 +225,61 @@ fn preflight(
         }
     }
     item.requires_confirmation = !item.risks.is_empty() && a.action != Action::Ignore;
-    ensure!(warnings.is_empty(), "目录无法完整读取，请检查权限");
-    ensure!(a.action != Action::UndoMove, "请使用 undo_move");
+    ensure!(
+        warnings.is_empty(),
+        "{}",
+        i18n_err::msg(
+            "exec.unreadableDir",
+            "Folder could not be read completely; check permissions"
+        )
+    );
+    ensure!(
+        a.action != Action::UndoMove,
+        "{}",
+        i18n_err::msg("exec.useUndoMove", "Use undo_move")
+    );
     if a.action == Action::MoveProject {
-        item.destination = Some(destination(
-            c,
-            &p.path,
-            a.category.context("请选择归档分类")?,
-        )?);
+        let category = a.category.ok_or_else(|| {
+            anyhow::anyhow!(i18n_err::msg("exec.chooseArchiveCategory", "Choose an archive category"))
+        })?;
+        item.destination = Some(destination(c, &p.path, category)?);
     }
     if a.action == Action::CleanArtifacts {
-        ensure!(!a.artifact_paths.is_empty(), "未选择产物");
+        ensure!(
+            !a.artifact_paths.is_empty(),
+            "{}",
+            i18n_err::msg("exec.noArtifactsSelected", "No artifacts selected")
+        );
     }
     if !a.artifact_paths.is_empty() {
         ensure!(
             matches!(a.action, Action::CleanArtifacts | Action::MoveProject),
-            "该动作不支持产物清理"
+            "{}",
+            i18n_err::msg(
+                "exec.actionNoArtifacts",
+                "This action does not support artifact cleanup"
+            )
         );
         let mut selected = HashSet::new();
         for path in &a.artifact_paths {
             ensure!(
                 selected.insert(path) && p.artifacts.iter().any(|i| i.path == *path),
-                "重复或未扫描的产物路径"
+                "{}",
+                i18n_err::msg(
+                    "exec.duplicateArtifact",
+                    "Duplicate or unscanned artifact path"
+                )
             );
             let artifact = fresh
                 .artifacts
                 .iter()
                 .find(|i| i.path == *path)
-                .context("产物已变化，请重新扫描")?;
+                .ok_or_else(|| {
+                    anyhow::anyhow!(i18n_err::msg(
+                        "exec.artifactChanged",
+                        "Artifacts changed; scan again"
+                    ))
+                })?;
             guard(store, c, path)?;
             item.artifacts.push(artifact.clone());
             item.estimated_bytes += artifact.bytes;
@@ -254,7 +326,13 @@ fn manifest(root: &Path) -> Result<BTreeMap<PathBuf, Member>> {
         } else if m.is_file() {
             Member::File(m.len(), m.modified()?)
         } else {
-            bail!("跨盘复制不支持特殊文件")
+            bail!(
+                "{}",
+                i18n_err::msg(
+                    "exec.specialFile",
+                    "Cross-volume copy does not support special files"
+                )
+            )
         };
         tree.insert(e.path().strip_prefix(root)?.to_owned(), member);
     }
@@ -267,19 +345,31 @@ pub(crate) fn copy_verified(from: &Path, to: &Path) -> Result<()> {
     let status = Command::new("/usr/bin/ditto").arg(from).arg(to).status()?;
     ensure!(
         status.success() && before == manifest(to)? && before == manifest(from)?,
-        "跨盘复制校验失败，已保留原件和目标副本"
+        "{}",
+        i18n_err::msg(
+            "exec.copyVerifyFailed",
+            "Cross-volume copy verification failed; original and target copy were kept"
+        )
     );
     Ok(())
 }
 fn relocate(from: &Path, to: &Path) -> Result<()> {
     vacant(from, to)?;
-    fs::create_dir_all(to.parent().context("目标父目录无效")?)?;
+    let parent = to.parent().ok_or_else(|| {
+        anyhow::anyhow!(i18n_err::msg("exec.invalidTargetParent", "Invalid target parent folder"))
+    })?;
+    fs::create_dir_all(parent)?;
     vacant(from, to)?;
     match rename_exclusive(from, to) {
         Ok(()) => Ok(()),
         Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {
             copy_verified(from, to)?;
-            trash::delete(from).context("目标副本已创建，原件移入废纸篓失败")?;
+            trash::delete(from).map_err(|_| {
+                anyhow::anyhow!(i18n_err::msg(
+                    "exec.originalTrashFailed",
+                    "Target copy created, but moving the original to Trash failed"
+                ))
+            })?;
             Ok(())
         }
         Err(e) => Err(e.into()),
@@ -315,7 +405,12 @@ fn record(
     }
     store
         .append(&log)
-        .context("操作已尝试，但审计日志写入失败，请核对路径")?;
+        .map_err(|_| {
+            anyhow::anyhow!(i18n_err::msg(
+                "exec.auditWriteFailed",
+                "Action attempted, but writing the audit log failed; check the path"
+            ))
+        })?;
     let success = log.status == Status::Success;
     logs.push(log);
     Ok(success)
@@ -336,7 +431,9 @@ pub fn execute(store: &Store, actions: &[PlannedAction], dry_run: bool) -> Resul
                 .projects
                 .iter()
                 .find(|p| p.id == a.project_id)
-                .context("未知项目，请重新扫描")?;
+                .ok_or_else(|| {
+                    anyhow::anyhow!(i18n_err::msg("exec.unknownProject", "Unknown project; scan again"))
+                })?;
             Ok((a, p))
         })
         .collect::<Result<_>>()?;
@@ -378,7 +475,10 @@ pub fn execute(store: &Store, actions: &[PlannedAction], dry_run: bool) -> Resul
                     .as_ref()
                     .is_some_and(|to| to.starts_with(&item.source))
             {
-                item.conflict = Some("队列中项目或目标路径重叠".into());
+                item.conflict = Some(i18n_err::msg(
+                    "exec.pathOverlap",
+                    "Projects or target paths in the queue overlap",
+                ));
             }
         }
         items.push(item);
@@ -397,7 +497,11 @@ pub fn execute(store: &Store, actions: &[PlannedAction], dry_run: bool) -> Resul
         }
         ensure!(
             !item.requires_confirmation || a.risk_confirmed,
-            "风险项目需要二次确认"
+            "{}",
+            i18n_err::msg(
+                "exec.riskConfirmRequired",
+                "Risky projects require confirmation"
+            )
         );
     }
     // Check audit storage before the first change.
@@ -407,10 +511,14 @@ pub fn execute(store: &Store, actions: &[PlannedAction], dry_run: bool) -> Resul
             .projects
             .iter()
             .position(|p| p.id == item.project_id)
-            .context("缓存已变化")?;
+            .ok_or_else(|| anyhow::anyhow!(i18n_err::msg("exec.cacheChanged", "Cache changed")))?;
         let project = &mut cache.projects[index];
         guard(store, &c, &item.source)?;
-        ensure!(identity(&item.source)? == project.identity, "项目已替换");
+        ensure!(
+            identity(&item.source)? == project.identity,
+            "{}",
+            i18n_err::msg("exec.projectReplaced", "Project folder was replaced; scan again")
+        );
         if let Some(to) = &item.destination {
             vacant(&item.source, to)?
         }
@@ -432,13 +540,19 @@ pub fn execute(store: &Store, actions: &[PlannedAction], dry_run: bool) -> Resul
             project.total_bytes = project.source_bytes + project.artifact_bytes;
             store.update(&cache)?;
             let project = &cache.projects[index];
-            ensure!(identity(&item.source)? == project.identity, "项目已替换");
+            ensure!(
+            identity(&item.source)? == project.identity,
+            "{}",
+            i18n_err::msg("exec.projectReplaced", "Project folder was replaced; scan again")
+        );
         }
         let mut log = entry(item.action, &item.source, item.destination.clone());
         let result = match item.action {
             Action::CleanArtifacts => continue,
             Action::MoveProject => {
-                let to = item.destination.as_ref().context("无移动目标")?;
+                let to = item.destination.as_ref().ok_or_else(|| {
+                    anyhow::anyhow!(i18n_err::msg("exec.noMoveTarget", "No move target"))
+                })?;
                 relocate(&item.source, to).map(|_| {
                     log.identity = identity(to).ok();
                     log.undoable = log.identity.is_some();
@@ -457,7 +571,13 @@ pub fn execute(store: &Store, actions: &[PlannedAction], dry_run: bool) -> Resul
             | Action::CleanIdeRecord
             | Action::GitPush
             | Action::DeleteGithubRepo => {
-                bail!("不支持直接执行该动作")
+                bail!(
+                    "{}",
+                    i18n_err::msg(
+                        "exec.actionNotSupported",
+                        "This action cannot be executed directly"
+                    )
+                )
             }
         };
         if !record(store, log, result, &mut report.logs)? {
@@ -510,11 +630,22 @@ pub fn undo(store: &Store, log_id: &str) -> Result<ActionLogEntry> {
         .logs()?
         .into_iter()
         .find(|l| l.id == log_id && l.undoable && l.action == Action::MoveProject)
-        .context("没有可撤销的移动")?;
-    let from = log.destination.context("日志缺少目标路径")?;
+        .ok_or_else(|| {
+            anyhow::anyhow!(i18n_err::msg("exec.noUndoableMove", "No undoable move found"))
+        })?;
+    let from = log.destination.ok_or_else(|| {
+        anyhow::anyhow!(i18n_err::msg(
+            "exec.logMissingDestination",
+            "Log is missing the destination path"
+        ))
+    })?;
     let c = store.config()?;
     guard(store, &c, &from)?;
-    ensure!(Some(identity(&from)?) == log.identity, "目标项目已被替换");
+    ensure!(
+        Some(identity(&from)?) == log.identity,
+        "{}",
+        i18n_err::msg("exec.targetReplaced", "Target project was replaced")
+    );
     vacant(&from, &log.source)?;
     let mut cache = store.cache()?;
     store.audit_file()?;
@@ -541,11 +672,15 @@ pub fn index(store: &Store) -> Result<PathBuf> {
         use std::io::Read;
         let mut header = String::new();
         fs::File::open(&path)?
-            .take("# ProjTidy 项目索引\n".len() as u64)
+            .take("# ProjTidy Project Index\n".len() as u64)
             .read_to_string(&mut header)?;
         ensure!(
-            header == "# ProjTidy 项目索引\n",
-            "目标已有其他 INDEX.md，请先保留原文件"
+            header == "# ProjTidy Project Index\n",
+            "{}",
+            i18n_err::msg(
+                "exec.existingIndex",
+                "An unrelated INDEX.md already exists at the target; preserve it first"
+            )
         );
     }
     let mut categories = BTreeMap::new();
@@ -567,7 +702,7 @@ pub fn index(store: &Store) -> Result<PathBuf> {
                 p.ai.as_ref()
                     .map(|a| format!("{:?}", a.category).to_lowercase())
             })
-            .unwrap_or_else(|| "待分类".into());
+            .unwrap_or_else(|| "Uncategorized".into());
         let mut purpose = vec![];
         if p.meta.rating > 0 {
             purpose.push("★".repeat(p.meta.rating.min(5) as usize))
@@ -596,9 +731,11 @@ pub fn index(store: &Store) -> Result<PathBuf> {
             .or_insert_with(String::new)
             .push_str(&row);
     }
-    let mut output = String::from("# ProjTidy 项目索引\n");
+    let mut output = String::from("# ProjTidy Project Index\n");
     for (category, rows) in categories {
-        output.push_str(&format!("\n## {category}\n\n| 项目 | 用途 | 技术栈 | 路径 | Remote | 风险 |\n|---|---|---|---|---|---|\n{rows}"));
+        output.push_str(&format!(
+            "\n## {category}\n\n| Project | Purpose | Stack | Path | Remote | Risk |\n|---|---|---|---|---|---|\n{rows}"
+        ));
     }
     atomic(&path, output.as_bytes())?;
     Ok(path)

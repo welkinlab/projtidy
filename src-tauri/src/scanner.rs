@@ -430,7 +430,7 @@ pub fn scan_with_ide_index(
             warnings.push(ScanWarning {
                 path: root.path.clone(),
                 kind: WarningKind::InvalidRoot,
-                reason: "跳过符号链接".into(),
+                reason: "Skipped symlink".into(),
             });
             continue;
         }
