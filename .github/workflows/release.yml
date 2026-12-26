@@ -145,7 +145,7 @@ jobs:
           $outName = "ProjTidy_${version}_x64-setup.exe"
           Copy-Item $exe.FullName -Destination "release-out/$outName"
           $hash = (Get-FileHash -Algorithm SHA256 "release-out/$outName").Hash.ToLowerInvariant()
-          Set-Content -Path "release-out/SHA256SUMS_win_x64.txt" -Value "$hash  $outName" -Encoding ascii
+          [System.IO.File]::WriteAllText("$PWD/release-out/SHA256SUMS_win_x64.txt", "$hash  $outName`n")
           Get-Content "release-out/SHA256SUMS_win_x64.txt"
 
       - name: Upload build artifacts
@@ -167,7 +167,7 @@ jobs:
       - name: Merge SHA256SUMS
         run: |
           cd artifacts
-          cat SHA256SUMS_*.txt > SHA256SUMS.txt
+          cat SHA256SUMS_*.txt | tr -d '\r' > SHA256SUMS.txt
           rm -f SHA256SUMS_*.txt
           cat SHA256SUMS.txt
 

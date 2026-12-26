@@ -100,7 +100,7 @@ jobs:
           }
           Copy-Item $exe.FullName -Destination "win-stage/$($exe.Name)"
           $hash = (Get-FileHash -Algorithm SHA256 "win-stage/$($exe.Name)").Hash.ToLowerInvariant()
-          Set-Content -Path "win-stage/SHA256SUMS_win_x64.txt" -Value "$hash  $($exe.Name)" -Encoding ascii
+          [System.IO.File]::WriteAllText("$PWD/win-stage/SHA256SUMS_win_x64.txt", "$hash  $($exe.Name)`n")
           Get-Content "win-stage/SHA256SUMS_win_x64.txt"
 
       - name: Upload Windows installer artifact
