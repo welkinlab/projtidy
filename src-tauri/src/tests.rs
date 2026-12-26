@@ -333,9 +333,14 @@ fn artifacts_require_stack_and_nested_projects_stay_together() {
 #[test]
 fn source_timestamp_and_ai_reuse() {
     let f = Fixture::new();
-    let file = fs::File::open(f.p.join("package.json")).unwrap();
-    file.set_modified(UNIX_EPOCH + Duration::from_secs(10000))
-        .unwrap();
+    {
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(f.p.join("package.json"))
+            .unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(10000))
+            .unwrap();
+    }
     let mut report = f.scan();
     report.projects[0].ai = Some(ai::parse(ANSWER, "test".into()).unwrap());
     f.s.update(&report).unwrap();
@@ -1161,9 +1166,14 @@ fn rescan_keeps_meta_and_manual_classification() {
         },
     )
     .unwrap();
-    let file = fs::File::open(f.p.join("package.json")).unwrap();
-    file.set_modified(UNIX_EPOCH + Duration::from_secs(20000))
-        .unwrap();
+    {
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(f.p.join("package.json"))
+            .unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(20000))
+            .unwrap();
+    }
     let changed = f.scan();
     let p = &changed.projects[0];
     assert_eq!(p.meta.note, "项目背景");

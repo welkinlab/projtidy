@@ -24,6 +24,7 @@ describe('platform helpers', () => {
       }),
     ).toBe(false)
     expect(isWindowsPlatform(undefined)).toBe(false)
+    expect(isWindowsPlatform(null)).toBe(false)
   })
 
   it('formats modifier and shortcut labels for macOS and Windows', () => {
