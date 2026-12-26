@@ -566,15 +566,6 @@ pub fn detect_ides() -> Reply<Vec<IdeInfo>> {
             .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"));
 
         let mut result = Vec::new();
-        let mut push_first = |name: &str, candidates: &[PathBuf]| {
-            if let Some(found) = candidates.iter().find(|p| p.is_file()) {
-                result.push(IdeInfo {
-                    name: name.into(),
-                    path: found.clone(),
-                });
-            }
-        };
-
         let jb_roots = [local_programs.clone(), prog_files.join("JetBrains")];
         for (name, prefixes, exclude, exe) in [
             (
@@ -619,6 +610,15 @@ pub fn detect_ides() -> Reply<Vec<IdeInfo>> {
                 });
             }
         }
+
+        let mut push_first = |name: &str, candidates: &[PathBuf]| {
+            if let Some(found) = candidates.iter().find(|p| p.is_file()) {
+                result.push(IdeInfo {
+                    name: name.into(),
+                    path: found.clone(),
+                });
+            }
+        };
 
         push_first(
             "Visual Studio Code",
